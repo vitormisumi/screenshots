@@ -81,11 +81,11 @@ shortcut → permission → capture → history.insert → after-capture action
 - **Screen**: `SCScreenshotManager.captureImage` with output width/height equal
   to `SCDisplay.width/height` (native pixels), `showsCursor = false`,
   `captureResolution = .best`.
-- **Area**: capture the full display first, then present a frozen overlay. The
-  overlay draws the frozen screenshot dimmed 45% with the selection punched clear,
-  a 1 px accent border, 8 resize handles, and a live "W × H" badge; dragging
-  inside moves the selection; `Esc` cancels, `Return` or mouse-up accepts. Minimum
-  4×4 px. Crop at display scale
+- **Area**: a transparent, dimmed live overlay with a crosshair. Click and drag
+  to define the rectangle (direction agnostic); the selection is punched clear
+  with a 1 px accent border and a live "W × H" badge. There are no handles and no
+  move/resize after release. `Esc` cancels; a release smaller than 4×4 px cancels.
+  On release, capture the display with ScreenCaptureKit and crop at display scale
   (`scale = SCDisplay.width / display.frame.width`).
 - **Window**: capture the frozen display, dim it, and outline the hovered window
   (visible, layer 0, ≥ 40×40 pt, center on the display, not ours) with the accent
@@ -411,7 +411,7 @@ docs/skills/plans/2026-12-01-screenshots.md
 ## Acceptance
 
 - Menu bar icon appears; no Dock icon; defaults shortcuts fire from any app.
-- Screen, area (with move/resize/cancel/confirm) and window (hover + click)
+- Screen, area (click-drag, `Esc` cancel) and window (hover + click)
   captures produce native-resolution images; background modes match §3.
 - Every tool in §4 draws, selects, moves and exports as described; undo/redo
   works; text edits inline.
