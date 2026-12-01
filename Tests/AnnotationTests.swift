@@ -373,6 +373,60 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.width, 7)
     }
 
+    func testSelectingAnAnnotationSyncsColourAndWidth() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+        XCTAssertEqual(state.width, 4, "defaults before a selection")
+
+        state.selectedAnnotationID = highlighter.id
+
+        XCTAssertEqual(state.color, highlighter.color)
+        XCTAssertEqual(state.width, 18)
+    }
+
+    func testChangingColourLeavesTheSelectedWidthIntact() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+        state.selectedAnnotationID = highlighter.id
+        // Simulate the toolbar drifting from the selection.
+        state.annotations[0].lineWidth = 24
+
+        let newColor = NSColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1)
+        state.color = newColor
+
+        XCTAssertEqual(state.annotations[0].color, newColor)
+        XCTAssertEqual(state.annotations[0].lineWidth, 24)
+    }
+
+    func testChangingWidthLeavesTheSelectedColourIntact() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [rectangle]
+        state.selectedAnnotationID = rectangle.id
+        // Simulate the toolbar drifting from the selection.
+        let customColor = NSColor(srgbRed: 0.4, green: 0.1, blue: 0.8, alpha: 1)
+        state.annotations[0].color = customColor
+
+        state.width = 12
+
+        XCTAssertEqual(state.annotations[0].lineWidth, 12)
+        XCTAssertEqual(state.annotations[0].color, customColor)
+    }
+
     func testSwitchingToolsDoesNotRestyleTheSelection() throws {
         let state = try makeState()
         let rectangle = makeRectangle(x: 10)

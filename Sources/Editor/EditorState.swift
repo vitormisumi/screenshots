@@ -14,7 +14,12 @@ final class EditorState {
     let image: CGImage
 
     var annotations: [Annotation] = []
-    var selectedAnnotationID: UUID?
+    var selectedAnnotationID: UUID? {
+        didSet {
+            guard oldValue != selectedAnnotationID else { return }
+            syncOptionsFromSelection()
+        }
+    }
 
     var tool: EditorTool = .pointer {
         didSet {
@@ -25,14 +30,14 @@ final class EditorState {
     }
     var color: NSColor {
         didSet {
-            guard !isApplyingToolDefaults else { return }
-            applyStyleToSelection()
+            guard !isApplyingToolDefaults, !isSyncingSelection else { return }
+            applyColorToSelection()
         }
     }
     var width: CGFloat = 4 {
         didSet {
-            guard !isApplyingToolDefaults else { return }
-            applyStyleToSelection()
+            guard !isApplyingToolDefaults, !isSyncingSelection else { return }
+            applyWidthToSelection()
         }
     }
 
@@ -40,6 +45,7 @@ final class EditorState {
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
     @ObservationIgnored private var isApplyingToolDefaults = false
+    @ObservationIgnored private var isSyncingSelection = false
 
     init(image: CGImage) {
         self.image = image
@@ -210,16 +216,34 @@ final class EditorState {
 
     // MARK: - Tool defaults
 
-    /// Style changes apply to the selected annotation and stay available for the
-    /// next one. They are deliberately not recorded in undo: a colour-panel or
-    /// slider drag would otherwise flood the history.
-    private func applyStyleToSelection() {
+    /// Colour changes apply only to the selected annotation's colour; width is
+    /// left alone. Style edits stay out of undo: a colour-panel or slider drag
+    /// would otherwise flood the history.
+    private func applyColorToSelection() {
         guard let id = selectedAnnotationID,
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
         annotations[index].color = color
+    }
+
+    /// Width changes apply only to the selected annotation's width.
+    private func applyWidthToSelection() {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }) else {
+            return
+        }
         annotations[index].lineWidth = width
+    }
+
+    /// Selection drives the controls; the synced values must not be written back
+    /// to the annotation (and changing tools must not restyle it either).
+    private func syncOptionsFromSelection() {
+        guard let selected = selectedAnnotation else { return }
+        isSyncingSelection = true
+        defer { isSyncingSelection = false }
+        color = selected.color
+        width = selected.lineWidth
     }
 
     private func applyToolDefaults() {
