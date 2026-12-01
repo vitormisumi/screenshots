@@ -1,0 +1,447 @@
+import AppKit
+
+/// The editor canvas: checkerboard, fitted image, live annotations, selection
+/// outline and handles. A flipped view, so view y increases downwards like the
+/// image-pixel annotation space.
+@MainActor
+final class CanvasView: NSView {
+    let state: EditorState
+
+    private enum DragMode {
+        case none
+        case drawing
+        case moving
+        case resizing(Int)
+    }
+
+    private var dragMode: DragMode = .none
+    private var dragOrigin: CGPoint = .zero
+    private var originalAnnotation: Annotation?
+    private var currentAnnotationID: UUID?
+    private var nudgeGestureActive = false
+    private var nudgeEndWorkItem: DispatchWorkItem?
+    private var trackingArea: NSTrackingArea?
+
+    init(state: EditorState) {
+        self.state = state
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var isOpaque: Bool { false }
+
+    func refresh() {
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(self)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    // MARK: - Layout
+
+    private struct CanvasLayout {
+        let scale: CGFloat
+        let origin: CGPoint
+        let imageSize: CGSize
+    }
+
+    private var layout: CanvasLayout {
+        let imageSize = state.imageSize
+        let scale = state.fitScale(for: bounds.size, backingScale: window?.backingScaleFactor ?? 1)
+        let display = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        return CanvasLayout(
+            scale: scale,
+            origin: CGPoint(
+                x: (bounds.width - display.width) / 2,
+                y: (bounds.height - display.height) / 2
+            ),
+            imageSize: imageSize
+        )
+    }
+
+    private func imagePoint(for event: NSEvent) -> CGPoint {
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        let layout = layout
+        return CGPoint(
+            x: (viewPoint.x - layout.origin.x) / layout.scale,
+            y: (viewPoint.y - layout.origin.y) / layout.scale
+        )
+    }
+
+    private func clampedImagePoint(for event: NSEvent) -> CGPoint {
+        let point = imagePoint(for: event)
+        return CGPoint(
+            x: min(max(point.x, 0), state.imageSize.width),
+            y: min(max(point.y, 0), state.imageSize.height)
+        )
+    }
+
+    private var hitTolerance: CGFloat {
+        4 / max(layout.scale, 0.0001)
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawCheckerboard()
+
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let layout = layout
+        let imageRect = CGRect(
+            origin: layout.origin,
+            size: CGSize(
+                width: layout.imageSize.width * layout.scale,
+                height: layout.imageSize.height * layout.scale
+            )
+        )
+
+        context.saveGState()
+        context.translateBy(x: imageRect.minX, y: imageRect.minY)
+        context.scaleBy(x: layout.scale, y: layout.scale)
+
+        // The view is flipped; flip again while drawing the bitmap so the image
+        // is upright, then restore to the y-down annotation space.
+        context.saveGState()
+        context.translateBy(x: 0, y: layout.imageSize.height)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(state.image, in: CGRect(origin: .zero, size: layout.imageSize))
+        context.restoreGState()
+
+        AnnotationRenderer.draw(state.annotations, in: context, image: state.image)
+        drawSelection(in: context, scale: layout.scale)
+
+        context.restoreGState()
+    }
+
+    private func drawCheckerboard() {
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let base = isDark
+            ? NSColor(srgbRed: 0.118, green: 0.118, blue: 0.118, alpha: 1)
+            : NSColor(white: 0.925, alpha: 1)
+        let alternate = isDark
+            ? NSColor(srgbRed: 0.149, green: 0.149, blue: 0.149, alpha: 1)
+            : NSColor(white: 0.961, alpha: 1)
+
+        base.setFill()
+        bounds.fill()
+
+        alternate.setFill()
+        let square: CGFloat = 12
+        var row = 0
+        var y: CGFloat = 0
+        while y < bounds.height {
+            var column = 0
+            var x: CGFloat = 0
+            while x < bounds.width {
+                if (row + column) % 2 == 1 {
+                    NSRect(x: x, y: y, width: square, height: square).fill()
+                }
+                x += square
+                column += 1
+            }
+            y += square
+            row += 1
+        }
+    }
+
+    private func drawSelection(in context: CGContext, scale: CGFloat) {
+        guard let annotation = state.selectedAnnotation else { return }
+        let bounds = annotation.bounds
+        guard bounds.width > 0 || bounds.height > 0 else { return }
+
+        context.saveGState()
+        let accent = NSColor.controlAccentColor
+        context.setStrokeColor(accent.cgColor)
+        context.setLineWidth(1 / scale)
+        context.stroke(bounds)
+
+        let handleSize = 7 / scale
+        context.setFillColor(NSColor.white.cgColor)
+        for handle in annotation.handlePoints {
+            let rect = CGRect(
+                x: handle.x - handleSize / 2,
+                y: handle.y - handleSize / 2,
+                width: handleSize,
+                height: handleSize
+            )
+            context.fill(rect)
+            context.stroke(rect)
+        }
+        context.restoreGState()
+    }
+
+    // MARK: - Mouse
+
+    override func mouseDown(with event: NSEvent) {
+        finishNudgeBurst()
+        window?.makeFirstResponder(self)
+        switch state.tool {
+        case .pointer:
+            pointerDown(at: imagePoint(for: event))
+        default:
+            beginDrawing(at: clampedImagePoint(for: event))
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = clampedImagePoint(for: event)
+        switch dragMode {
+        case .none:
+            break
+        case .moving:
+            guard let originalAnnotation else { break }
+            let delta = CGSize(
+                width: point.x - dragOrigin.x,
+                height: point.y - dragOrigin.y
+            )
+            state.update(originalAnnotation.moved(by: delta))
+        case .resizing(let handle):
+            guard let originalAnnotation else { break }
+            state.update(originalAnnotation.resized(handleIndex: handle, to: point))
+        case .drawing:
+            updateDrawing(
+                at: point,
+                shift: event.modifierFlags.contains(.shift),
+                option: event.modifierFlags.contains(.option)
+            )
+        }
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if case .drawing = dragMode {
+            finalizeDrawing()
+        }
+        dragMode = .none
+        originalAnnotation = nil
+        currentAnnotationID = nil
+        state.endGesture()
+        needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if state.tool != .pointer {
+            NSCursor.crosshair.set()
+            return
+        }
+        guard let selected = state.selectedAnnotation else {
+            NSCursor.arrow.set()
+            return
+        }
+        let point = imagePoint(for: event)
+        if let index = handleIndex(at: point, of: selected) {
+            Self.cursor(forHandle: index).set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    private func pointerDown(at point: CGPoint) {
+        if let selected = state.selectedAnnotation,
+           let index = handleIndex(at: point, of: selected) {
+            state.beginGesture()
+            originalAnnotation = selected
+            dragMode = .resizing(index)
+            return
+        }
+
+        if let hit = state.annotations.reversed().first(where: { $0.hitTest(point, tolerance: hitTolerance) }) {
+            state.selectedAnnotationID = hit.id
+            state.beginGesture()
+            originalAnnotation = hit
+            dragOrigin = point
+            dragMode = .moving
+        } else {
+            state.selectedAnnotationID = nil
+            dragMode = .none
+        }
+    }
+
+    private func handleIndex(at point: CGPoint, of annotation: Annotation) -> Int? {
+        let tolerance = hitTolerance
+        for (index, handle) in annotation.handlePoints.enumerated()
+        where hypot(point.x - handle.x, point.y - handle.y) <= tolerance {
+            return index
+        }
+        return nil
+    }
+
+    // MARK: - Drawing gestures
+
+    private func beginDrawing(at point: CGPoint) {
+        guard let kind = state.tool.annotationKind else { return }
+        let annotation = state.makeAnnotation(kind: kind, at: point)
+        state.beginGesture()
+        state.add(annotation)
+        currentAnnotationID = annotation.id
+        dragOrigin = point
+        dragMode = .drawing
+    }
+
+    private func updateDrawing(at point: CGPoint, shift: Bool, option: Bool) {
+        guard let id = currentAnnotationID,
+              let annotation = state.annotations.first(where: { $0.id == id }) else {
+            return
+        }
+        var updated = annotation
+
+        if annotation.kind == .highlighter {
+            if let last = annotation.points.last,
+               hypot(point.x - last.x, point.y - last.y) < 1 {
+                return
+            }
+            updated.points.append(point)
+        } else {
+            var end = point
+            if shift {
+                end = annotation.kind == .rectangle
+                    ? Annotation.squared(point, from: dragOrigin)
+                    : Annotation.snapped(point, from: dragOrigin)
+            }
+            if option, annotation.kind == .rectangle {
+                updated.points = [Annotation.centeredPoint(for: end, around: dragOrigin), end]
+            } else {
+                updated.points = [dragOrigin, end]
+            }
+        }
+
+        state.update(updated)
+    }
+
+    private func finalizeDrawing() {
+        guard let id = currentAnnotationID,
+              let annotation = state.annotations.first(where: { $0.id == id }) else {
+            return
+        }
+        let bounds = annotation.bounds
+        if annotation.kind == .highlighter {
+            if annotation.points.count < 2 {
+                state.remove(id: id)
+            }
+        } else if bounds.width < 1 && bounds.height < 1 {
+            state.remove(id: id)
+        }
+    }
+
+    // MARK: - Keyboard
+
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "z" {
+            finishNudgeBurst()
+            if event.modifierFlags.contains(.shift) {
+                state.redo()
+            } else {
+                state.undo()
+            }
+            needsDisplay = true
+            return
+        }
+
+        switch event.keyCode {
+        case 51, 117:
+            finishNudgeBurst()
+            state.deleteSelected()
+        case 123:
+            nudge(dx: -1, dy: 0, shift: event.modifierFlags.contains(.shift))
+        case 124:
+            nudge(dx: 1, dy: 0, shift: event.modifierFlags.contains(.shift))
+        case 125:
+            nudge(dx: 0, dy: 1, shift: event.modifierFlags.contains(.shift))
+        case 126:
+            nudge(dx: 0, dy: -1, shift: event.modifierFlags.contains(.shift))
+        default:
+            finishNudgeBurst()
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "v": state.tool = .pointer
+            case "a": state.tool = .arrow
+            case "l": state.tool = .line
+            case "r": state.tool = .rectangle
+            case "h": state.tool = .highlighter
+            default:
+                super.keyDown(with: event)
+                return
+            }
+        }
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    /// Ends an arrow-key nudge burst before another gesture starts, so gestures
+    /// never nest.
+    private func finishNudgeBurst() {
+        guard nudgeGestureActive else { return }
+        nudgeEndWorkItem?.cancel()
+        nudgeEndWorkItem = nil
+        nudgeGestureActive = false
+        state.endGesture()
+    }
+
+    private func nudge(dx: CGFloat, dy: CGFloat, shift: Bool) {
+        guard state.selectedAnnotation != nil else { return }
+
+        if !nudgeGestureActive {
+            nudgeGestureActive = true
+            state.beginGesture()
+        }
+        let step: CGFloat = shift ? 10 : 1
+        state.nudgeSelected(by: CGSize(width: dx * step, height: dy * step))
+
+        nudgeEndWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.state.endGesture()
+                self.nudgeGestureActive = false
+            }
+        }
+        nudgeEndWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    // MARK: - Cursors
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: state.tool == .pointer ? .arrow : .crosshair)
+    }
+
+    private static func cursor(forHandle index: Int) -> NSCursor {
+        let position: NSCursor.FrameResizePosition
+        switch index {
+        case 0: position = .topLeft
+        case 1: position = .top
+        case 2: position = .topRight
+        case 3: position = .right
+        case 4: position = .bottomRight
+        case 5: position = .bottom
+        case 6: position = .bottomLeft
+        default: position = .left
+        }
+        return NSCursor.frameResize(position: position, directions: .all)
+    }
+}

@@ -2,16 +2,18 @@ import AppKit
 import ScreenCaptureKit
 
 /// Owns the capture flows: target display, overlays, capture, window
-/// composition and the temporary copy-to-pasteboard path (replaced in Task 6).
+/// composition and opening the editor.
 @MainActor
 final class CaptureCoordinator {
     private let settings: SettingsStore
     private let captureService: ScreenCaptureService
+    /// The HUD is wired now and used by Task 6's copy/save path.
     private let hud: HUDPanel
 
     private(set) var isCapturing = false
     private var areaSelection: AreaSelectionController?
     private var windowSelection: WindowSelectionController?
+    private var editors: [EditorWindowController] = []
 
     init(settings: SettingsStore, captureService: ScreenCaptureService, hud: HUDPanel) {
         self.settings = settings
@@ -24,7 +26,7 @@ final class CaptureCoordinator {
     func beginScreen() {
         begin {
             let frame = try await self.captureService.captureScreen()
-            try await self.copy(frame.image)
+            self.presentEditor(for: frame.image)
         }
     }
 
@@ -46,7 +48,7 @@ final class CaptureCoordinator {
             await self.waitForDisplay()
 
             let image = try await self.captureService.capture(area: area, in: display)
-            try await self.copy(image)
+            self.presentEditor(for: image)
         }
     }
 
@@ -76,7 +78,7 @@ final class CaptureCoordinator {
                 scale: captured.scale,
                 cornerRadius: window.windowLayer == 0 ? 12 : 0
             )
-            try await self.copy(composed)
+            self.presentEditor(for: composed)
         }
     }
 
@@ -120,63 +122,17 @@ final class CaptureCoordinator {
         }
     }
 
-    /// Temporary until Task 6: encode off the main actor and copy PNG + TIFF to
-    /// the pasteboard, then show the HUD.
-    private func copy(_ image: CGImage) async throws {
-        let encoded = await encode(image)
-        guard let png = encoded.png else {
-            throw CaptureCopyError.encodingFailed
+    /// Opens an editor window for a finished capture and keeps it alive until
+    /// it closes.
+    private func presentEditor(for image: CGImage) {
+        let editor = EditorWindowController(image: image)
+        editor.onClose = { [weak self] editor in
+            self?.editors.removeAll { $0 === editor }
         }
-        try writeToPasteboard(png: png, tiff: encoded.tiff)
-        hud.show("Copied")
-    }
+        editors.append(editor)
 
-    private func encode(_ image: CGImage) async -> EncodedImage {
-        let box = SendableImage(image: image)
-        return await Task.detached(priority: .userInitiated) {
-            EncodedImage(
-                png: ImageIO.pngData(box.image),
-                tiff: ImageIO.tiffData(box.image)
-            )
-        }.value
-    }
-
-    private func writeToPasteboard(png: Data, tiff: Data?) throws {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-
-        let item = NSPasteboardItem()
-        item.setData(png, forType: .png)
-        if let tiff {
-            item.setData(tiff, forType: .tiff)
-        }
-        guard pasteboard.writeObjects([item]) else {
-            throw CaptureCopyError.pasteboardWriteFailed
-        }
-    }
-}
-
-/// `CGImage` is immutable, so moving it to the encoding task is safe even
-/// though Core Graphics types are not marked `Sendable`.
-private struct SendableImage: @unchecked Sendable {
-    let image: CGImage
-}
-
-private struct EncodedImage {
-    let png: Data?
-    let tiff: Data?
-}
-
-private enum CaptureCopyError: LocalizedError {
-    case encodingFailed
-    case pasteboardWriteFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .encodingFailed:
-            return "The screenshot could not be encoded as PNG."
-        case .pasteboardWriteFailed:
-            return "The screenshot could not be written to the pasteboard."
-        }
+        NSApp.activate()
+        editor.showWindow(nil)
+        editor.window?.makeKeyAndOrderFront(nil)
     }
 }

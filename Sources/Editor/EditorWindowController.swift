@@ -1,0 +1,62 @@
+import AppKit
+import SwiftUI
+
+/// Hosts one editor window for a captured image. Closing the window discards
+/// the annotations and leaves the capture untouched.
+@MainActor
+final class EditorWindowController: NSWindowController, NSWindowDelegate {
+    let state: EditorState
+    var onClose: ((EditorWindowController) -> Void)?
+
+    init(image: CGImage) {
+        self.state = EditorState(image: image)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        super.init(window: window)
+
+        window.title = "Edit Screenshot"
+        window.contentMinSize = NSSize(width: 640, height: 480)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: EditorView(state: state))
+        configureFrame(for: image, window: window)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        onClose?(self)
+    }
+
+    private func configureFrame(for image: CGImage, window: NSWindow) {
+        let autosaveName = "ScreenshotsEditorWindow"
+        window.setFrameAutosaveName(autosaveName)
+        if window.setFrameUsingName(autosaveName) {
+            return
+        }
+
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        // Default 1100 × 760, shrunk to keep the image inside 70% of the
+        // visible frame, never below the 640 × 480 minimum.
+        let maxWidth = max(640, visible.width * 0.7)
+        let maxHeight = max(480, visible.height * 0.7)
+        let desiredWidth = min(1100, CGFloat(image.width) + 80)
+        let desiredHeight = min(760, CGFloat(image.height) + 140)
+        let width = min(max(640, desiredWidth), maxWidth)
+        let height = min(max(480, desiredHeight), maxHeight)
+
+        window.setContentSize(NSSize(width: width, height: height))
+        window.centerOnMouseScreen()
+    }
+}

@@ -1,0 +1,210 @@
+import AppKit
+import Observation
+
+/// Observable editor model: the base image, annotations in image pixels,
+/// selection, tool options, and a 100-step undo history.
+@MainActor
+@Observable
+final class EditorState {
+    static let defaultStrokeColor = NSColor(srgbRed: 1, green: 0.231, blue: 0.188, alpha: 1)
+    static let highlighterColor = NSColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 1)
+    static let highlighterOpacity: CGFloat = 0.35
+    static let undoLimit = 100
+
+    let image: CGImage
+
+    var annotations: [Annotation] = []
+    var selectedAnnotationID: UUID?
+
+    var tool: EditorTool = .pointer {
+        didSet { applyToolDefaults() }
+    }
+    var color: NSColor
+    var width: CGFloat = 4
+
+    @ObservationIgnored private var undoStack: [[Annotation]] = []
+    @ObservationIgnored private var redoStack: [[Annotation]] = []
+    @ObservationIgnored private var gestureSnapshot: [Annotation]?
+
+    init(image: CGImage) {
+        self.image = image
+        self.color = Self.defaultStrokeColor
+    }
+
+    var imageSize: CGSize {
+        CGSize(width: image.width, height: image.height)
+    }
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+
+    var selectedAnnotation: Annotation? {
+        guard let selectedAnnotationID else { return nil }
+        return annotations.first { $0.id == selectedAnnotationID }
+    }
+
+    // MARK: - Geometry
+
+    /// Fit scale in points per image pixel, never upscaling past 1:1 device
+    /// pixels.
+    func fitScale(for viewSize: CGSize, backingScale: CGFloat = 1) -> CGFloat {
+        guard image.width > 0, image.height > 0,
+              viewSize.width > 0, viewSize.height > 0 else {
+            return 1
+        }
+        let widthScale = viewSize.width / CGFloat(image.width)
+        let heightScale = viewSize.height / CGFloat(image.height)
+        let maximum = 1 / max(backingScale, 1)
+        return min(widthScale, heightScale, maximum)
+    }
+
+    // MARK: - Annotations
+
+    func makeAnnotation(kind: AnnotationKind, at point: CGPoint) -> Annotation {
+        switch kind {
+        case .highlighter:
+            return Annotation(
+                kind: kind,
+                points: [point],
+                color: color,
+                lineWidth: width,
+                opacity: Self.highlighterOpacity
+            )
+        default:
+            return Annotation(
+                kind: kind,
+                points: [point, point],
+                color: color,
+                lineWidth: width
+            )
+        }
+    }
+
+    func add(_ annotation: Annotation) {
+        annotations.append(annotation)
+        selectedAnnotationID = annotation.id
+    }
+
+    func update(_ annotation: Annotation) {
+        guard let index = annotations.firstIndex(where: { $0.id == annotation.id }) else { return }
+        annotations[index] = annotation
+    }
+
+    func remove(id: UUID) {
+        annotations.removeAll { $0.id == id }
+        if selectedAnnotationID == id {
+            selectedAnnotationID = nil
+        }
+    }
+
+    func deleteSelected() {
+        guard let id = selectedAnnotationID else { return }
+        pushUndoSnapshot()
+        remove(id: id)
+    }
+
+    func nudgeSelected(by delta: CGSize) {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        annotations[index] = annotations[index].moved(by: delta)
+    }
+
+    // MARK: - Undo
+
+    /// Starts a gesture. Continuous drags snapshot once, on mouse-down.
+    func beginGesture() {
+        guard gestureSnapshot == nil else { return }
+        gestureSnapshot = annotations
+    }
+
+    /// Ends a gesture and records one undo step if anything changed.
+    func endGesture() {
+        guard let snapshot = gestureSnapshot else { return }
+        gestureSnapshot = nil
+        guard snapshot != annotations else { return }
+        pushUndoSnapshot(snapshot)
+    }
+
+    func undo() {
+        guard let snapshot = undoStack.popLast() else { return }
+        redoStack.append(annotations)
+        annotations = snapshot
+        pruneSelection()
+    }
+
+    func redo() {
+        guard let snapshot = redoStack.popLast() else { return }
+        undoStack.append(annotations)
+        if undoStack.count > Self.undoLimit {
+            undoStack.removeFirst(undoStack.count - Self.undoLimit)
+        }
+        annotations = snapshot
+        pruneSelection()
+    }
+
+    private func pushUndoSnapshot(_ snapshot: [Annotation]? = nil) {
+        undoStack.append(snapshot ?? annotations)
+        if undoStack.count > Self.undoLimit {
+            undoStack.removeFirst(undoStack.count - Self.undoLimit)
+        }
+        redoStack.removeAll()
+    }
+
+    private func pruneSelection() {
+        guard let selectedAnnotationID else { return }
+        if !annotations.contains(where: { $0.id == selectedAnnotationID }) {
+            self.selectedAnnotationID = nil
+        }
+    }
+
+    // MARK: - Rendering
+
+    /// Flattens the base image and annotations at native pixel size.
+    func render() -> CGImage {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0,
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return image
+        }
+
+        let imageRect = CGRect(x: 0, y: 0, width: width, height: height)
+        context.draw(image, in: imageRect)
+
+        context.saveGState()
+        // Annotations use a top-left origin with y down; flip the export
+        // context so the same renderer works here and on the canvas.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.draw(annotations, in: context, image: image)
+        context.restoreGState()
+
+        return context.makeImage() ?? image
+    }
+
+    // MARK: - Tool defaults
+
+    private func applyToolDefaults() {
+        switch tool {
+        case .pointer:
+            break
+        case .arrow, .line, .rectangle:
+            color = Self.defaultStrokeColor
+            width = 4
+        case .highlighter:
+            color = Self.highlighterColor
+            width = 18
+        }
+    }
+}
