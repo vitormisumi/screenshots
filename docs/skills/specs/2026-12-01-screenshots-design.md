@@ -154,7 +154,7 @@ Tools and defaults:
 | Rectangle | `R` | stroke 4 px, corners square, shift = square |
 | Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
 | Text | `T` | click places single-line inline `NSTextField`, 48 px default (12–240), Return commits, Esc cancels |
-| Counter | `N` | numbered badge, 48 px diameter default (24–96), auto number = max + 1, white numeral |
+| Counter | `N` | numbered badge, 48 px diameter default (24–96), auto number = highest remaining counter + 1, white numeral |
 | Ruler | `M` | line with end ticks and a centered "N px" label |
 | Blur | `B` | rect region, `CIGaussianBlur` radius 12 px (4–40) of the base image |
 | Erase | `E` | rect region, solid fill in the current colour |
@@ -181,6 +181,10 @@ Interaction rules:
 - While the Magnifier tool is active a live preview follows the cursor; clicking
   places a persistent magnifier annotation (dragging defines its circle), which is
   selectable, resizable and exported. Switching tools hides the preview.
+- Counter numbering is derived, not serial: a new counter gets the highest
+  number currently on the canvas + 1. Deleting counters lowers the next number
+  (deleting all of them restarts at 1), and undo/redo follow the same rule.
+  There is no separate reset control.
 - Undo/redo: `[Annotation]` snapshots with a 100-step cap, one snapshot per
   completed gesture (mouse-up, text commit, delete, nudge burst). `⌘Z` /
   `⇧⌘Z`.
