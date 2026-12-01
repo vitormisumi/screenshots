@@ -23,12 +23,23 @@ final class EditorState {
             applyToolDefaults()
         }
     }
-    var color: NSColor
-    var width: CGFloat = 4
+    var color: NSColor {
+        didSet {
+            guard !isApplyingToolDefaults else { return }
+            applyStyleToSelection()
+        }
+    }
+    var width: CGFloat = 4 {
+        didSet {
+            guard !isApplyingToolDefaults else { return }
+            applyStyleToSelection()
+        }
+    }
 
     @ObservationIgnored private var undoStack: [[Annotation]] = []
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
+    @ObservationIgnored private var isApplyingToolDefaults = false
 
     init(image: CGImage) {
         self.image = image
@@ -199,7 +210,24 @@ final class EditorState {
 
     // MARK: - Tool defaults
 
+    /// Style changes apply to the selected annotation and stay available for the
+    /// next one. They are deliberately not recorded in undo: a colour-panel or
+    /// slider drag would otherwise flood the history.
+    private func applyStyleToSelection() {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        annotations[index].color = color
+        annotations[index].lineWidth = width
+    }
+
     private func applyToolDefaults() {
+        // Changing tools supplies defaults for the next annotation; it must not
+        // restyle the annotation that happens to be selected.
+        isApplyingToolDefaults = true
+        defer { isApplyingToolDefaults = false }
+
         switch tool {
         case .pointer:
             break

@@ -1,11 +1,28 @@
 import AppKit
 
+/// Arrow-key hold-to-accelerate steps, in image pixels.
+enum NudgeAcceleration {
+    static let steps: [CGFloat] = [1, 2, 3, 5, 8, 12, 16, 20]
+
+    /// - Parameter repeatCount: 0 for the initial press, 1 for the first key
+    ///   repeat, and so on. Shift multiplies the current step by ten.
+    static func step(repeatCount: Int, shift: Bool) -> CGFloat {
+        let index = min(max(repeatCount, 0), steps.count - 1)
+        let base = steps[index]
+        return shift ? base * 10 : base
+    }
+}
+
 /// The editor canvas: checkerboard, fitted image, live annotations, selection
 /// outline and handles. A flipped view, so view y increases downwards like the
 /// image-pixel annotation space.
 @MainActor
 final class CanvasView: NSView {
     let state: EditorState
+
+    /// The floating tool pill's frame in canvas coordinates, so the crosshair
+    /// does not leak over the controls.
+    var chromeFrame: CGRect = .zero
 
     private enum DragMode {
         case none
@@ -20,6 +37,8 @@ final class CanvasView: NSView {
     private var currentAnnotationID: UUID?
     private var nudgeGestureActive = false
     private var nudgeEndWorkItem: DispatchWorkItem?
+    private var nudgeDirection: CGPoint?
+    private var nudgeRepeatCount = 0
     private var trackingArea: NSTrackingArea?
     private var keyMonitor: Any?
 
@@ -266,6 +285,11 @@ final class CanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        if chromeFrame.contains(viewPoint) {
+            NSCursor.arrow.set()
+            return
+        }
         if state.tool != .pointer {
             NSCursor.crosshair.set()
             return
@@ -412,19 +436,19 @@ final class CanvasView: NSView {
             needsDisplay = true
             return true
         case 123:
-            nudge(dx: -1, dy: 0, shift: shift)
+            nudge(dx: -1, dy: 0, shift: shift, isRepeat: event.isARepeat)
             needsDisplay = true
             return true
         case 124:
-            nudge(dx: 1, dy: 0, shift: shift)
+            nudge(dx: 1, dy: 0, shift: shift, isRepeat: event.isARepeat)
             needsDisplay = true
             return true
         case 125:
-            nudge(dx: 0, dy: 1, shift: shift)
+            nudge(dx: 0, dy: 1, shift: shift, isRepeat: event.isARepeat)
             needsDisplay = true
             return true
         case 126:
-            nudge(dx: 0, dy: -1, shift: shift)
+            nudge(dx: 0, dy: -1, shift: shift, isRepeat: event.isARepeat)
             needsDisplay = true
             return true
         default:
@@ -482,17 +506,27 @@ final class CanvasView: NSView {
         nudgeEndWorkItem?.cancel()
         nudgeEndWorkItem = nil
         nudgeGestureActive = false
+        nudgeDirection = nil
+        nudgeRepeatCount = 0
         state.endGesture()
     }
 
-    private func nudge(dx: CGFloat, dy: CGFloat, shift: Bool) {
+    private func nudge(dx: CGFloat, dy: CGFloat, shift: Bool, isRepeat: Bool) {
         guard state.selectedAnnotation != nil else { return }
+
+        let sameDirection = nudgeDirection.map { $0.x == dx && $0.y == dy } ?? false
+        if isRepeat && sameDirection {
+            nudgeRepeatCount += 1
+        } else {
+            nudgeRepeatCount = 0
+        }
+        nudgeDirection = CGPoint(x: dx, y: dy)
 
         if !nudgeGestureActive {
             nudgeGestureActive = true
             state.beginGesture()
         }
-        let step: CGFloat = shift ? 10 : 1
+        let step = NudgeAcceleration.step(repeatCount: nudgeRepeatCount, shift: shift)
         state.nudgeSelected(by: CGSize(width: dx * step, height: dy * step))
 
         nudgeEndWorkItem?.cancel()
@@ -501,6 +535,9 @@ final class CanvasView: NSView {
                 guard let self else { return }
                 self.state.endGesture()
                 self.nudgeGestureActive = false
+                self.nudgeDirection = nil
+                self.nudgeRepeatCount = 0
+                self.nudgeEndWorkItem = nil
             }
         }
         nudgeEndWorkItem = work
@@ -511,6 +548,10 @@ final class CanvasView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: state.tool == .pointer ? .arrow : .crosshair)
+        if !chromeFrame.isEmpty {
+            // Added last so the controls keep an arrow cursor.
+            addCursorRect(chromeFrame, cursor: .arrow)
+        }
     }
 
     private static func cursor(forHandle index: Int) -> NSCursor {

@@ -322,6 +322,76 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.color, custom)
     }
 
+    func testNudgeAccelerationSteps() {
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 0, shift: false), 1)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 1, shift: false), 2)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 2, shift: false), 3)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 3, shift: false), 5)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 4, shift: false), 8)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 5, shift: false), 12)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 6, shift: false), 16)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 7, shift: false), 20)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 99, shift: false), 20)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: -3, shift: false), 1)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 3, shift: true), 50)
+    }
+
+    func testStyleChangesApplyToTheSelectionAndStayOutOfUndo() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.beginGesture()
+        state.add(rectangle)
+        state.endGesture()
+        state.selectedAnnotationID = rectangle.id
+
+        let newColor = NSColor(srgbRed: 0.2, green: 0.7, blue: 0.4, alpha: 1)
+        state.color = newColor
+        state.width = 9
+
+        XCTAssertEqual(state.annotations.count, 1)
+        XCTAssertEqual(state.annotations[0].color, newColor)
+        XCTAssertEqual(state.annotations[0].lineWidth, 9)
+
+        // Style edits are not undo steps: one undo removes the annotation.
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty)
+    }
+
+    func testStyleChangesWithoutSelectionOnlyUpdateOptions() throws {
+        let state = try makeState()
+        let annotation = makeRectangle(x: 10)
+        state.annotations = [annotation]
+        state.selectedAnnotationID = nil
+
+        let newColor = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)
+        state.color = newColor
+        state.width = 7
+
+        XCTAssertEqual(state.annotations[0].color, annotation.color)
+        XCTAssertEqual(state.annotations[0].lineWidth, annotation.lineWidth)
+        XCTAssertEqual(state.color, newColor)
+        XCTAssertEqual(state.width, 7)
+    }
+
+    func testSwitchingToolsDoesNotRestyleTheSelection() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.beginGesture()
+        state.add(rectangle)
+        state.endGesture()
+        state.selectedAnnotationID = rectangle.id
+
+        let custom = NSColor(srgbRed: 0.3, green: 0.4, blue: 0.5, alpha: 1)
+        state.color = custom
+        state.width = 6
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.annotations[0].color, custom)
+        XCTAssertEqual(state.annotations[0].lineWidth, 6)
+        XCTAssertEqual(state.width, 18, "the highlighter default is kept for the next annotation")
+    }
+
     // MARK: - Renderer
 
     func testRenderPreservesImageSize() throws {

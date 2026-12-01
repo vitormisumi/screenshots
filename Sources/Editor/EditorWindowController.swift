@@ -42,6 +42,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         onClose?(self)
     }
 
+    /// Makes the canvas the window's first responder, immediately and again
+    /// after the SwiftUI hierarchy has laid out.
+    func focusCanvas() {
+        focusCanvasNow()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.focusCanvasNow()
+            }
+        }
+    }
+
+    private func focusCanvasNow() {
+        guard let window,
+              let canvas = Self.findCanvas(in: window.contentView) else {
+            return
+        }
+        window.makeFirstResponder(canvas)
+    }
+
     private func configureFrame(for image: CGImage, window: NSWindow) {
         Self.assignAutosaveName(to: window)
         let autosaveName = window.frameAutosaveName

@@ -131,8 +131,13 @@ final class CaptureCoordinator {
         }
         editors.append(editor)
 
+        // The accessory app and the previous non-activating overlay can leave
+        // us inactive; force the editor to the front and give it key focus.
+        _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
         NSApp.activate()
         editor.showWindow(nil)
         editor.window?.makeKeyAndOrderFront(nil)
+        editor.window?.orderFrontRegardless()
+        editor.focusCanvas()
     }
 }

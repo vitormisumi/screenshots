@@ -4,14 +4,27 @@ import SwiftUI
 /// The editor chrome: a floating tool pill over the AppKit canvas.
 struct EditorView: View {
     @Bindable var state: EditorState
+    @State private var chromeFrame: CGRect = .zero
 
     var body: some View {
         ZStack(alignment: .top) {
-            CanvasRepresentable(state: state)
+            CanvasRepresentable(state: state, chromeFrame: chromeFrame)
             toolPill
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: ChromeFramePreferenceKey.self,
+                            value: proxy.frame(in: .named("editor"))
+                        )
+                    }
+                )
                 .padding(.top, 12)
         }
+        .coordinateSpace(name: "editor")
         .frame(minWidth: 640, minHeight: 480)
+        .onPreferenceChange(ChromeFramePreferenceKey.self) { frame in
+            chromeFrame = frame
+        }
     }
 
     private var toolPill: some View {
@@ -70,14 +83,24 @@ struct EditorView: View {
     }
 }
 
+private struct ChromeFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
+    }
+}
+
 private struct CanvasRepresentable: NSViewRepresentable {
     let state: EditorState
+    let chromeFrame: CGRect
 
     func makeNSView(context: Context) -> CanvasView {
         CanvasView(state: state)
     }
 
     func updateNSView(_ nsView: CanvasView, context: Context) {
+        nsView.chromeFrame = chromeFrame
         nsView.refresh()
     }
 }
