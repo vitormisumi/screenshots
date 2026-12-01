@@ -329,6 +329,7 @@ README.md
 scripts/make-icon.swift
 scripts/setup-signing.sh
 Screenshots.xcodeproj/…                    (generated, committed)
+Sources/App/main.swift
 Sources/App/AppDelegate.swift
 Sources/App/AppEnvironment.swift
 Sources/App/StatusItemController.swift
