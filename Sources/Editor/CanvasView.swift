@@ -120,11 +120,13 @@ final class CanvasView: NSView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             removeKeyMonitor()
-            // The pointer is no longer over this canvas; clear the tracked
-            // point so a re-shown window cannot restore a stale hover or loupe.
-            magnifier.cursor = nil
-            refreshHoverState()
         }
+        // The tracked point belongs to the window being left, so any window
+        // change - to another window or to none - drops it. Re-deriving from an
+        // empty cursor keeps a re-shown or re-parented canvas from restoring a
+        // stale hover, loupe or cursor.
+        magnifier.cursor = nil
+        refreshHoverState()
         super.viewWillMove(toWindow: newWindow)
     }
 

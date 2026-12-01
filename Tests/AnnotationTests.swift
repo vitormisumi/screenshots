@@ -1040,6 +1040,28 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(canvas.isMagnifierPreviewActive, "leaving the canvas hides the loupe")
     }
 
+    func testMovingCanvasToAnotherWindowDropsTheStaleHover() throws {
+        let state = try makeState()
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+        canvas.mouseMoved(with: try makeMouseMovedEvent())
+        XCTAssertTrue(canvas.isMagnifierPreviewActive, "the loupe follows the cursor")
+
+        // Moving to a non-nil window is still a window change: the tracked
+        // point belongs to the old window and must not survive it.
+        let otherWindow = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 200, height: 150),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        canvas.viewWillMove(toWindow: otherWindow)
+        XCTAssertFalse(
+            canvas.isMagnifierPreviewActive,
+            "a canvas moved between windows must not keep a stale hover or loupe"
+        )
+    }
+
     func testDrawingToolCounterPressMovesTheCounterNotTheOverlyingAnnotation() throws {
         let state = try makeState()
         let anchor = CGPoint(x: 76, y: 99)
@@ -1107,14 +1129,14 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
-    func testHoverCursorReResolvesAfterDeleteAndToolSwitch() {
+    func testResolvedHoverCursorPrefersCountersAndHandles() {
         // The pointer tool over a selected handle shows a resize cursor.
         XCTAssertEqual(
             CanvasView.resolvedHoverCursor(for: .pointer, overCounter: false, handleIndex: 4),
             .resize(4)
         )
-        // Deleting the selection (or switching away) leaves no handle, so the
-        // cursor must fall back to the arrow even without a mouse move.
+        // With no handle under the cursor the pointer tool falls back to the
+        // arrow.
         XCTAssertEqual(
             CanvasView.resolvedHoverCursor(for: .pointer, overCounter: false, handleIndex: nil),
             .arrow
@@ -1681,6 +1703,50 @@ final class AnnotationTests: XCTestCase {
             }
         }
         XCTAssertTrue(numeralPixelFound, "the numeral is drawn white inside the circle")
+    }
+
+    func testExportRendererDrawsThePinWithoutSelectionChrome() throws {
+        let anchor = CGPoint(x: 50, y: 50)
+        let counter = Annotation(
+            kind: .counter,
+            points: [anchor],
+            color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+            fontSize: 48,
+            number: 1
+        )
+        let state = try makeState(width: 120, height: 80)
+
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 120,
+            height: 80,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 120, height: 80))
+        context.saveGState()
+        context.translateBy(x: 0, y: 80)
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.draw([counter], in: context, image: state.image)
+        context.restoreGState()
+        let layer = try XCTUnwrap(context.makeImage())
+
+        // Export leaves selection chrome behind: the pin is the only thing in
+        // the layer. The point 5 px left and 5 px below the anchor sits outside
+        // both the badge and the tail, where a white anchor marker centred on
+        // the pin would show up.
+        XCTAssertEqual(
+            pixel(layer, x: Int(anchor.x) - 5, y: Int(anchor.y) + 5).a,
+            0,
+            "the export must not draw the white anchor marker"
+        )
+        XCTAssertTrue(
+            isRed(pixel(layer, x: Int(anchor.x) + 2, y: Int(anchor.y) - 2)),
+            "the pin still renders in the annotation colour at its tail"
+        )
     }
 
     func testCounterDragKeepsBadgeGeometry() {
