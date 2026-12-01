@@ -1,0 +1,425 @@
+# Screenshots — macOS capture and annotation app — Design
+
+**Date:** 2026-12-01
+**Status:** Proposed
+**Owner:** Vitor
+**Supersedes:** none
+
+## Problem
+
+macOS can take screenshots, but annotating them and getting them somewhere useful
+means a detour through Preview, or installing a heavyweight tool. This project is
+a fast, keyboard-first, native menu bar app that captures, annotates, copies or
+saves, and keeps a history — with a deliberately small, native UI.
+
+Environment facts that shape the design:
+
+- macOS 27.2.1, Xcode 27.2 at `/Applications/Xcode.app`, Swift 6.4.2, SDK 27.2.
+  `xcode-select` still points at Command Line Tools; builds will use
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+- Workspace `/Users/vitor/Dev/screenshots` is empty and now a git repository.
+- No Xcode project, no third-party dependencies installed.
+
+## Goals
+
+1. Screen, area and window capture with global shortcuts, default
+   `⇧⌘1` / `⇧⌘2` / `⇧⌘3`, rebindable in settings.
+2. Window captures composed onto a background: transparent, solid, or trimmed.
+3. A full annotation editor (13 tools) that exports a flattened PNG, with
+   `Esc` = copy and `⌘S` = save.
+4. Persistent screenshot history with copy, paste-into-previous-app, edit and
+   delete.
+5. Settings: window background, launch at login, after-capture action, hotkeys,
+   save location, filename template with date tokens.
+6. Menu bar-only app (`LSUIElement`) with an SF Symbol status item.
+7. Native and minimal: system materials, light/dark, no network access, no Dock
+   icon.
+
+## Non-goals
+
+Scrolling capture, OCR, cloud upload, video/GIF, pin-to-screen, delay/self-timer,
+cross-display area selection, App Store distribution, localization, a Dock icon.
+
+## Design
+
+### 1. Product surface
+
+- `LSUIElement = YES`, `NSApp.setActivationPolicy(.accessory)`.
+- Status item uses the template SF Symbol `camera.viewfinder`.
+- Status menu:
+  - Capture Screen — `⇧⌘1`
+  - Capture Area — `⇧⌘2`
+  - Capture Window — `⇧⌘3`
+  - separator
+  - History… — `⌘Y`
+  - Settings… — `⌘,`
+  - separator
+  - Quit Screenshots — `⌘Q`
+- Menu items show shortcut glyphs via `NSMenuItem.keyEquivalent`; the coordinator
+  guards against double firing when the app is active.
+- One `HUDPanel` (non-activating, `.floating`, bottom-center of the mouse
+  screen) shows "Copied", "Saved to …" or an error for 1.4 s.
+- Windows: `EditorWindow` (one per capture), `HistoryWindow` (singleton),
+  `SettingsWindow` (singleton). Opening any of them activates the accessory app;
+  after closing the last window the app keeps running in the menu bar.
+
+### 2. Capture pipeline
+
+`CaptureCoordinator` (main actor) owns the flow and an `isCapturing` guard:
+
+```
+shortcut → permission → capture → history.insert → after-capture action
+```
+
+`ScreenCaptureService` uses ScreenCaptureKit only:
+
+- Resolve `SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)`.
+- Exclude this app's windows with `SCContentFilter(display:excludingApplications:exceptingWindows:)`
+  (or `desktopIndependentWindow` for window capture).
+- Target display = the `SCDisplay` whose global frame contains
+  `NSEvent.mouseLocation`; fallback to `NSScreen.main`.
+- **Screen**: `SCScreenshotManager.captureImage` with output width/height equal
+  to `SCDisplay.width/height` (native pixels), `showsCursor = false`,
+  `captureResolution = .best`.
+- **Area**: capture the full display first, then present a frozen overlay. The
+  overlay draws the frozen screenshot dimmed 45% with the selection punched clear,
+  a 1 px accent border, 8 resize handles, and a live "W × H" badge; dragging
+  inside moves the selection; `Esc` cancels, `Return` or mouse-up accepts. Minimum
+  4×4 px. Crop at display scale
+  (`scale = SCDisplay.width / display.frame.width`).
+- **Window**: capture the frozen display, dim it, and outline the hovered window
+  (visible, layer 0, ≥ 40×40 pt, center on the display, not ours) with the accent
+  color plus an app-name badge. Click captures with
+  `SCContentFilter(desktopIndependentWindow:)` at `window.frame × scale`,
+  `ignoreShadowsSingleWindow = true`, `showsCursor = false`, then applies §3.
+  `Esc` cancels.
+- All output is normalized to sRGB.
+- Overlays are borderless `NSPanel`s at `.statusBar + 1`,
+  `[.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, `canBecomeKey = true`,
+  covering exactly the target display; they capture mouse and keyboard.
+- Permission: the first ScreenCaptureKit call triggers the TCC prompt. On denial,
+  show an alert "Screen Recording access is required", with **Open System
+  Settings** (`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`)
+  and **Cancel**; the capture is aborted cleanly.
+- After a successful capture, the original flattened image is inserted into
+  history before the after-capture action runs.
+
+### 3. Window capture background
+
+Composition happens in pixel space at display scale after the window bitmap is
+captured (no system shadow):
+
+| Mode | Margin | Shadow | Background | Corners |
+| --- | --- | --- | --- | --- |
+| `trim` | 0 | none | none (alpha) | 12 pt radius mask |
+| `transparent` | 32 pt | blur 24 pt, offset (0, −8 pt), black 35% | transparent | 12 pt radius mask |
+| `solid` | 48 pt | same as transparent | `solidBackgroundColor` (default `#FFFFFF`) | 12 pt radius mask |
+
+Non-standard windows (`window.layer != 0`, e.g. menus) use a 0 pt corner radius.
+PNG keeps alpha in `transparent`/`trim`; `solid` is opaque.
+
+### 4. Editor
+
+Window: 1100×760 default, minimum 640×480, title "Edit Screenshot", frame
+autosaved, centered on the mouse screen, resized to fit the image within 70% of
+the visible frame. Layout:
+
+- Canvas card centered on a subtle checkerboard (`#1E1E1E`/`#262626` in dark,
+  `#ECECEC`/`#F5F5F5` in light) with a soft shadow.
+- Floating tool pill at the top (`.ultraThinMaterial`, 13 icon buttons).
+- Floating option bar below it: `NSColorWell`, width slider, and per-tool control
+  (text size, blur radius, zoom factor, spotlight shape).
+- Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
+  button — closing the window discards annotations and keeps the original in
+  history.
+
+Canvas: custom flipped `NSView` (`CanvasView`) rendering with Core Graphics.
+Annotations are stored in image-pixel coordinates and scaled to fit the view;
+the same `AnnotationRenderer` draws both the live canvas and the export.
+
+Tools and defaults:
+
+| Tool | Key | Default behaviour |
+| --- | --- | --- |
+| Pointer | `V` | select, move, resize; no annotation |
+| Arrow | `A` | stroke 4 px, `#FF3B30`; shift snaps to 15° |
+| Line | `L` | stroke 4 px, shift snaps to 15° |
+| Rectangle | `R` | stroke 4 px, corners square, shift = square |
+| Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
+| Text | `T` | click places single-line inline `NSTextField`, 24 px, Return commits, Esc cancels |
+| Counter | `N` | 30 px numbered badge, auto number = max + 1, white numeral |
+| Ruler | `M` | line with end ticks and a centered "N px" label |
+| Blur | `B` | rect region, `CIGaussianBlur` radius 12 px of the base image |
+| Erase | `E` | rect region, solid fill in the current colour |
+| Spotlight | `S` | ellipse (toggleable to rect), dims outside 60% black |
+| Zoom | `Z` | circular lens magnifying what is beneath it, factor 2.0 (1.5–4.0), 3 px border |
+| Magnifier | `G` | live 2× loupe following the cursor, 56 pt radius; never exported |
+
+Interaction rules:
+
+- Pointer: click selects (topmost hit), drag moves, Delete removes, arrow keys
+  nudge 1 px (`⇧` = 10 px); resizing via handles (8 for rect tools, 2 endpoints
+  for line/arrow/ruler); selected annotation shows a 1 px accent outline.
+- Shift constrains arrow/line/ruler to 15° increments; Option centers
+  rectangles/spotlights on the drag origin.
+- Text: double-click an existing text annotation re-opens inline editing.
+- Blur/erase/spotlight/zoom are rectangular (zoom drawn as an inscribed circle).
+- While the Magnifier tool is active it never commits an annotation; switching
+  tools hides the loupe.
+- Undo/redo: `[Annotation]` snapshots with a 100-step cap, one snapshot per
+  completed gesture (mouse-up, text commit, delete, nudge burst). `⌘Z` /
+  `⇧⌘Z`.
+- Export (copy or save): flatten the base image plus annotations in array order at
+  native pixel size, PNG, sRGB. `Esc`/`⌘C` copies PNG + TIFF to the general
+  pasteboard, updates the history entry, closes the editor, shows the HUD.
+  `⌘S` writes the PNG via §6, updates history, closes, HUD with the filename.
+  If inline text is active, the first `Esc` cancels that text and `⌘S` first
+  commits it.
+
+### 5. History
+
+Storage: `~/Library/Application Support/Screenshots/History/`
+
+- `<uuid>.png` — latest flattened image.
+- `<uuid>.json` — `{id, createdAt, kind, pixelWidth, pixelHeight, editedAt?}`.
+- Thumbnails (max 400 px, `CGImageSourceCreateThumbnailAtIndex`) generated lazily
+  and held in an `NSCache`.
+- Every capture inserts an entry; after insertion, entries beyond 200 are pruned
+  oldest-first (files included).
+
+Window: 960×680, `LazyVGrid` of cards ≥ 220 pt wide; each card shows the
+checkerboard-backed thumbnail, kind glyph, capture date and pixel dimensions.
+On hover, bottom-right buttons **Copy**, **Paste**, **Edit**, **Delete**; context
+menu adds **Save As…**. Toolbar has **Clear History…** with a confirmation.
+Empty state: `camera.viewfinder` glyph, "No screenshots yet", capture buttons.
+
+- **Copy**: PNG + TIFF to the pasteboard.
+- **Paste**: write the pasteboard, hide this app, re-activate the last non-self
+  frontmost app, and post `⌘V` with a `CGEvent` after 200 ms. Requires
+  Accessibility (`AXIsProcessTrustedWithOptions` prompt on first use); if it is
+  not granted, show an explanatory alert offering System Settings and copy only.
+- **Edit**: opens the editor with the entry image; copy/save replaces the entry
+  image and bumps `editedAt`.
+- **Delete**: removes both files immediately (no confirmation).
+
+`PreviousAppTracker` records the last non-self app from
+`NSWorkspace.didActivateApplicationNotification` plus the frontmost app at
+capture time; with no recorded app, Paste degrades to Copy.
+
+### 6. Settings
+
+Window 560×680, one scrollable SwiftUI `Form` with sections General, Window
+captures, Filename, Shortcuts, About. All values live in `UserDefaults` through
+`SettingsStore`:
+
+| Key | Default |
+| --- | --- |
+| `afterCaptureAction` | `edit` (options `edit`, `copy`, `save`) |
+| `saveDirectory` | `~/Desktop` |
+| `filenameTemplate` | `Screenshot {yyyy}-{MM}-{dd} at {HH}.{mm}.{ss}` |
+| `windowBackground` | `transparent` (options `transparent`, `solid`, `trim`) |
+| `solidBackgroundColor` | `#FFFFFF` |
+| `hotkeyScreen` | `⇧⌘1` (key code 18) |
+| `hotkeyArea` | `⇧⌘2` (key code 19) |
+| `hotkeyWindow` | `⇧⌘3` (key code 20) |
+| `launchAtLogin` | `false` |
+| `hasShownHotkeyConflictNotice` | `false` |
+
+- General: after-capture action segmented control with footnote; launch at login
+  toggle backed by `SMAppService.mainApp` (shows "approval required" state and an
+  Open Login Items button when applicable).
+- Window captures: background picker, colour well enabled only for `solid`, and a
+  live preview swatch.
+- Filename: text field, token chips `{yyyy} {MM} {dd} {HH} {mm} {ss} {kind}`, live
+  preview (e.g. `Screenshot 2026-12-01 at 14.32.05.png`), folder picker for the
+  save location with the current path. Sanitization: `/` and `:` become `-`,
+  whitespace trimmed, empty result falls back to `Screenshot`; an existing file
+  gains ` 2`, ` 3`, … before `.png`.
+- Shortcuts: three recorder rows ("Press shortcut…"; `Esc` cancels recording,
+  `Delete` restores the default). At least one of ⌘/⌥/⌃ is required; duplicates
+  inside the app are rejected. `RegisterEventHotKey` (signature `SSAP`, ids
+  1/2/3) re-registers on change; failures show a warning row.
+- Known conflict: macOS owns `⇧⌘3`. A one-time notice explains it and offers
+  **Open Keyboard Settings**; the user can rebind. The default stays as
+  requested.
+- About: name, version, "Screen Recording and Accessibility permissions are
+  managed in System Settings".
+
+### 7. Architecture
+
+```
+Sources/
+  App/        AppDelegate, StatusItemController, AppEnvironment, HotkeyManager,
+              HotkeyRecorderView, Permissions, PreviousAppTracker, HUDPanel
+  Capture/    ScreenCaptureService, CaptureCoordinator, AreaSelectionController,
+              WindowSelectionController, WindowComposer, ScreenGeometry
+  Editor/     EditorWindowController, EditorState, Annotation, AnnotationRenderer,
+              CanvasView, EditorView, TextEditingOverlay
+  History/    HistoryStore, HistoryEntry, HistoryWindowController, HistoryView,
+              HistoryCardView
+  Settings/   SettingsStore, FilenameTemplate, SettingsWindowController, SettingsView
+  Shared/     ImageIO helpers, PasteboardWriter, NSWindow+Centering
+  Resources/  Info.plist, Assets.xcassets (AppIcon)
+Tests/
+  FilenameTemplateTests, HistoryStoreTests, AnnotationTests,
+  WindowComposerTests, HotkeyConfigTests, SettingsStoreTests
+```
+
+- AppKit for status item, overlays, canvas, windows; SwiftUI for editor chrome,
+  history, settings; `@Observable` state on the main actor.
+- No third-party runtime dependencies: AppKit, SwiftUI, ScreenCaptureKit,
+  CoreImage, Carbon, ServiceManagement.
+- Swift 5 language mode (fewer concurrency migration costs), macOS 15.0 minimum.
+
+### 8. Build and distribution
+
+- XcodeGen (`project.yml`, installed with `brew install xcodegen`) generates
+  `Screenshots.xcodeproj`, which is committed for immediate opening.
+- App target `Screenshots` (bundle id `dev.vitor.screenshots`), unit test target
+  `ScreenshotsTests` hosted by the app.
+- `Info.plist`: `LSUIElement`, `LSMinimumSystemVersion 15.0`,
+  `NSScreenCaptureUsageDescription`, `LSApplicationCategoryType
+  public.app-category.utilities`, `CFBundleIconName AppIcon`,
+  `LSMultipleInstancesProhibited`, copyright.
+- Ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`, hardened runtime off); no sandbox,
+  no entitlements. README notes that TCC may need re-approval after a rebuild.
+- `Makefile`: `project`, `build`, `test`, `run`, `install`, `clean`; exports
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`; `install` copies to
+  `/Applications` with `ditto` and opens.
+- `scripts/make-icon.swift` renders a 1024 px AppIcon (dark rounded square,
+  white viewfinder, accent crop marks); `scripts/setup-signing.sh` documents an
+  optional stable self-signed identity.
+- Tests are logic-level: filename tokens/sanitization/collisions, history
+  insert/prune/edit/delete, annotation hit-testing/undo/geometry, window composer
+  pixels and padding, hotkey encode/decode/validation, settings defaults.
+- README: build/install, permissions, shortcut conflict note, manual QA
+  checklist (each capture mode, each tool, Esc/⌘S, history actions, login item,
+  light/dark).
+
+### 9. Implementation slices
+
+1. Scaffold: project.yml, Info.plist, Makefile, icon, menu bar shell, permissions.
+2. Capture core: SCK service, permission flow, full-screen capture + HUD.
+3. Overlays: area and window selection, window background composer.
+4. Editor core: state, canvas, pointer/arrow/line/rectangle/highlighter.
+5. Editor tools: text, counter, ruler, blur, erase, spotlight, zoom, magnifier.
+6. Editor chrome: toolbar, options, undo/redo, copy/save/export.
+7. History: store, window, copy/paste/edit/delete.
+8. Settings: general, background, filename, hotkeys, launch at login.
+9. Polish: icon, empty states, README, end-to-end QA.
+
+## Behavior inventory
+
+- Defaults: after capture `edit`; background `transparent`; folder `~/Desktop`;
+  template `Screenshot {yyyy}-{MM}-{dd} at {HH}.{mm}.{ss}`; history limit 200;
+  launch at login off.
+- Default shortcuts: `⇧⌘1` screen, `⇧⌘2` area, `⇧⌘3` window; editor `Esc` copy,
+  `⌘S` save, `⌘C` copy, `⌘Z`/`⇧⌘Z` undo/redo, `Delete` remove, tool letters as
+  in §4.
+- Capture kinds: `screen`, `area`, `window`; `{kind}` renders `Screen`, `Area`,
+  `Window`.
+
+## File changes
+
+```
+.gitignore
+project.yml
+Makefile
+README.md
+scripts/make-icon.swift
+scripts/setup-signing.sh
+Screenshots.xcodeproj/…                    (generated, committed)
+Sources/App/AppDelegate.swift
+Sources/App/AppEnvironment.swift
+Sources/App/StatusItemController.swift
+Sources/App/HotkeyManager.swift
+Sources/App/HotkeyRecorderView.swift
+Sources/App/Permissions.swift
+Sources/App/PreviousAppTracker.swift
+Sources/App/HUDPanel.swift
+Sources/Capture/ScreenCaptureService.swift
+Sources/Capture/CaptureCoordinator.swift
+Sources/Capture/AreaSelectionController.swift
+Sources/Capture/WindowSelectionController.swift
+Sources/Capture/WindowComposer.swift
+Sources/Capture/ScreenGeometry.swift
+Sources/Editor/EditorWindowController.swift
+Sources/Editor/EditorState.swift
+Sources/Editor/Annotation.swift
+Sources/Editor/AnnotationRenderer.swift
+Sources/Editor/CanvasView.swift
+Sources/Editor/EditorView.swift
+Sources/Editor/TextEditingOverlay.swift
+Sources/History/HistoryStore.swift
+Sources/History/HistoryEntry.swift
+Sources/History/HistoryWindowController.swift
+Sources/History/HistoryView.swift
+Sources/History/HistoryCardView.swift
+Sources/Settings/SettingsStore.swift
+Sources/Settings/FilenameTemplate.swift
+Sources/Settings/SettingsWindowController.swift
+Sources/Settings/SettingsView.swift
+Sources/Shared/ImageIO.swift
+Sources/Shared/PasteboardWriter.swift
+Sources/Shared/NSWindow+Centering.swift
+Sources/Resources/Info.plist
+Sources/Resources/Assets.xcassets/…
+Tests/FilenameTemplateTests.swift
+Tests/HistoryStoreTests.swift
+Tests/AnnotationTests.swift
+Tests/WindowComposerTests.swift
+Tests/HotkeyConfigTests.swift
+Tests/SettingsStoreTests.swift
+docs/skills/specs/2026-12-01-screenshots-design.md
+docs/skills/plans/2026-12-01-screenshots.md
+```
+
+## Risks
+
+1. **`⇧⌘3` belongs to macOS.** Carbon hotkeys cannot override symbolic hotkeys.
+   The default is kept as requested, the conflict is surfaced once, and rebinding
+   is one click away. Manual QA verifies whether the Carbon handler still fires.
+2. **Screen Recording TCC churn.** Ad-hoc signatures change per build, so
+   macOS may ask for Screen Recording again after each rebuild. README documents
+   it; `scripts/setup-signing.sh` offers a stable local identity.
+3. **ScreenCaptureKit drift on macOS 27.** Verify with an early capture spike
+   (slice 2) before building UI around it; if `SCScreenshotManager` changes, fall
+   back to a single-frame `SCStream`.
+4. **Accessibility for Paste.** Synthetic ⌘V needs Accessibility permission; the
+   feature degrades to Copy with a clear explanation.
+5. **Login item with ad-hoc signing.** `SMAppService` may require user approval;
+   settings shows the state instead of failing silently.
+6. **Inline text focus** inside an `NSView` canvas is fiddly; covered by the
+   first `Esc` rule and manual QA.
+7. **Blur performance** on 6K captures; blur is computed once per annotation
+   change and cached per region.
+
+## Rejected alternatives
+
+- **SwiftUI `Canvas`/`Shape` editor.** Simpler layout code, but weaker inline
+  text editing, cursor handling and hit testing; Core Graphics in AppKit is
+  chosen.
+- **`CGWindowListCreateImage`.** Deprecated and returns nil for other apps on
+  macOS 15+; ScreenCaptureKit is the only supported path.
+- **Hand-written `project.pbxproj`.** Fragile and unreviewable; XcodeGen keeps
+  the project describable. The generated project is still committed so the app
+  opens directly in Xcode.
+- **SwiftPM bundle.** Works, but the chosen build path is an Xcode project.
+- **Third-party hotkey/screenshot libraries.** Carbon and ScreenCaptureKit cover
+  the needs without runtime dependencies.
+
+## Acceptance
+
+- Menu bar icon appears; no Dock icon; defaults shortcuts fire from any app.
+- Screen, area (with move/resize/cancel/confirm) and window (hover + click)
+  captures produce native-resolution images; background modes match §3.
+- Every tool in §4 draws, selects, moves and exports as described; undo/redo
+  works; text edits inline.
+- `Esc` copies and closes, `⌘S` saves with the configured folder/template and
+  closes; history reflects the flattened image.
+- History copy/paste/edit/delete work; paste reaches the previous app when
+  Accessibility is granted.
+- Settings changes persist across launches; launch at login registers the app;
+  filename preview matches the file actually written.
+- Unit tests pass via `make test`; app builds and installs via `make install`;
+  light and dark appearances are clean.
