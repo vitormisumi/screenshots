@@ -709,31 +709,60 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(state.canUndo)
     }
 
-    func testMouseUpLeavesAnOpenInlineTextGestureAlone() {
-        XCTAssertFalse(
-            CanvasView.shouldEndGestureOnMouseUp(editingTextID: UUID()),
-            "an open inline editor owns its gesture until it commits or cancels"
-        )
-        XCTAssertTrue(CanvasView.shouldEndGestureOnMouseUp(editingTextID: nil))
+    func testMouseUpEndsGesturesOnlyWithoutInlineText() throws {
+        let state = try makeState()
+        let canvas = CanvasView(state: state)
+        let event = try makeMouseUpEvent()
+
+        state.beginGesture()
+        canvas.editingTextID = UUID()
+        canvas.mouseUp(with: event)
+        XCTAssertTrue(state.isGestureActive, "an open inline editor owns its gesture")
+
+        canvas.editingTextID = nil
+        canvas.mouseUp(with: event)
+        XCTAssertFalse(state.isGestureActive)
     }
 
     func testCancelNewTextAfterTheMouseUpLeavesNoUndoEntry() throws {
         let state = try makeState()
+        let canvas = CanvasView(state: state)
+        let event = try makeMouseUpEvent()
+
         state.beginGesture()
         let text = state.makeAnnotation(kind: .text, at: .zero)
         state.add(text)
-
-        // The canvas mouse-up consults this decision; with the editor open it
-        // must not close the text gesture before the editor finishes.
-        if CanvasView.shouldEndGestureOnMouseUp(editingTextID: text.id) {
-            state.endGesture()
-        }
+        canvas.editingTextID = text.id
+        canvas.mouseUp(with: event)
         XCTAssertTrue(state.isGestureActive, "the inline editor still owns the gesture")
 
         XCTAssertFalse(state.finishTextEditing(id: text.id, commit: nil, isNew: true, original: ""))
         state.endGesture()
         XCTAssertTrue(state.annotations.isEmpty)
         XCTAssertFalse(state.canUndo)
+    }
+
+    func testExistingTextReEditIsUndoable() throws {
+        let state = try makeState()
+        let text = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 10, y: 10)],
+            fontSize: 24,
+            text: "Hello"
+        )
+        state.annotations = [text]
+
+        state.beginGesture()
+        XCTAssertTrue(
+            state.finishTextEditing(id: text.id, commit: "Bye", isNew: false, original: "Hello")
+        )
+        XCTAssertTrue(state.endGesture())
+        XCTAssertEqual(state.annotations.first?.text, "Bye")
+
+        state.undo()
+        XCTAssertEqual(state.annotations.first?.text, "Hello")
+        state.redo()
+        XCTAssertEqual(state.annotations.first?.text, "Bye")
     }
 
     func testTextCommitIsOneUndoStep() throws {
@@ -1276,6 +1305,20 @@ final class AnnotationTests: XCTestCase {
         draw?(context)
         let image = try XCTUnwrap(context.makeImage())
         return EditorState(image: image)
+    }
+
+    private func makeMouseUpEvent() throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 0
+        ))
     }
 
     private func makeRectangle(x: CGFloat) -> Annotation {

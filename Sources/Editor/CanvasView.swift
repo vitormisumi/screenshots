@@ -69,7 +69,7 @@ final class CanvasView: NSView {
     private var trackingArea: NSTrackingArea?
     private var keyMonitor: Any?
     private let textOverlay = TextEditingOverlay()
-    private var editingTextID: UUID?
+    var editingTextID: UUID?
     private var editingTextIsNew = false
     private var editingTextOriginal = ""
     private var magnifier: MagnifierState
