@@ -17,6 +17,7 @@ final class EditorState {
     var selectedAnnotationID: UUID? {
         didSet {
             guard oldValue != selectedAnnotationID else { return }
+            pendingStyleSnapshot = false
             syncOptionsFromSelection()
         }
     }
@@ -50,6 +51,7 @@ final class EditorState {
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
     @ObservationIgnored private var isApplyingToolDefaults = false
     @ObservationIgnored private var isSyncingSelection = false
+    @ObservationIgnored private var pendingStyleSnapshot = false
 
     init(image: CGImage) {
         self.image = image
@@ -142,18 +144,23 @@ final class EditorState {
     func beginGesture() {
         guard gestureSnapshot == nil else { return }
         gestureSnapshot = annotations
+        pendingStyleSnapshot = false
     }
 
-    /// Ends a gesture and records one undo step if anything changed.
-    func endGesture() {
-        guard let snapshot = gestureSnapshot else { return }
+    /// Ends a gesture and records one undo step if anything changed. Returns
+    /// whether a snapshot was actually pushed.
+    @discardableResult
+    func endGesture() -> Bool {
+        guard let snapshot = gestureSnapshot else { return false }
         gestureSnapshot = nil
-        guard snapshot != annotations else { return }
+        guard snapshot != annotations else { return false }
         pushUndoSnapshot(snapshot)
+        return true
     }
 
     func undo() {
         guard let snapshot = undoStack.popLast() else { return }
+        pendingStyleSnapshot = false
         redoStack.append(annotations)
         annotations = snapshot
         pruneSelection()
@@ -161,6 +168,7 @@ final class EditorState {
 
     func redo() {
         guard let snapshot = redoStack.popLast() else { return }
+        pendingStyleSnapshot = false
         undoStack.append(annotations)
         if undoStack.count > Self.undoLimit {
             undoStack.removeFirst(undoStack.count - Self.undoLimit)
@@ -230,9 +238,9 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let pushedSnapshot = endOpenGestureForStyleEdit()
+        closeOpenGestureForStyleEdit()
         annotations[index].color = color
-        if pushedSnapshot,
+        if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
             undoStack[undoStack.count - 1][snapshotIndex].color = color
         }
@@ -245,22 +253,24 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let pushedSnapshot = endOpenGestureForStyleEdit()
+        closeOpenGestureForStyleEdit()
         annotations[index].lineWidth = width
-        if pushedSnapshot,
+        if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
             undoStack[undoStack.count - 1][snapshotIndex].lineWidth = width
         }
         onAnnotationsChanged?()
     }
 
-    /// A style edit during an open nudge burst closes that gesture first so the
-    /// style is not folded into the nudge's history entry.
-    private func endOpenGestureForStyleEdit() -> Bool {
-        guard gestureSnapshot != nil else { return false }
-        let before = undoStack.count
-        endGesture()
-        return undoStack.count > before
+    /// Style edits are undo-neutral. If a nudge gesture is still open, close it
+    /// first and record whether that pushed a snapshot (the count comparison
+    /// failed at the 100-entry cap). The changed channel is then copied into the
+    /// snapshot, so undoing the nudge reverts geometry but keeps the style;
+    /// further style edits on the same selection keep updating that snapshot
+    /// until a new gesture, an undo/redo, or a selection change.
+    private func closeOpenGestureForStyleEdit() {
+        guard gestureSnapshot != nil else { return }
+        pendingStyleSnapshot = endGesture()
     }
 
     /// Selection drives the controls; the synced values must not be written back

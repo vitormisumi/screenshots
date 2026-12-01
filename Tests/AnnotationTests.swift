@@ -498,6 +498,53 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.annotations[0].color, newColor)
     }
 
+    func testStyleEditDuringNudgeKeepsStyleThroughUndoAtTheHistoryCap() throws {
+        let state = try makeState()
+        for index in 0..<100 {
+            state.beginGesture()
+            state.add(makeRectangle(x: CGFloat(index)))
+            state.endGesture()
+        }
+        XCTAssertEqual(state.annotations.count, 100)
+
+        let target = state.annotations[0]
+        state.selectedAnnotationID = target.id
+        state.beginGesture()
+        state.nudgeSelected(by: CGSize(width: 2, height: 0))
+        let newColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+
+        state.color = newColor
+
+        XCTAssertNotEqual(state.annotations[0].points, target.points)
+
+        state.undo()
+        XCTAssertEqual(state.annotations[0].points, target.points)
+        XCTAssertEqual(state.annotations[0].color, newColor)
+    }
+
+    func testColourAndWidthAfterANudgeBothSurviveUndo() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.beginGesture()
+        state.add(rectangle)
+        state.endGesture()
+        state.selectedAnnotationID = rectangle.id
+
+        state.beginGesture()
+        state.nudgeSelected(by: CGSize(width: 1, height: 1))
+        XCTAssertNotEqual(state.annotations[0].points, rectangle.points)
+
+        let newColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+        state.color = newColor
+        state.width = 13
+
+        state.undo()
+
+        XCTAssertEqual(state.annotations[0].points, rectangle.points)
+        XCTAssertEqual(state.annotations[0].color, newColor)
+        XCTAssertEqual(state.annotations[0].lineWidth, 13)
+    }
+
     // MARK: - Renderer
 
     func testRenderPreservesImageSize() throws {
