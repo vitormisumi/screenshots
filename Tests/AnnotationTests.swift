@@ -990,6 +990,211 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.selectedAnnotationID, state.annotations.last?.id)
     }
 
+    func testMagnifierPreviewStaysHiddenOverACounterAcrossRefreshAndToolSwitch() throws {
+        let state = try makeState()
+        // The zero-location event maps to the image centre; this badge is
+        // centred there.
+        let counter = Annotation(kind: .counter, points: [CGPoint(x: 76, y: 99)], number: 1)
+        state.annotations = [counter]
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseMoved(with: try makeMouseMovedEvent())
+        XCTAssertFalse(
+            canvas.isMagnifierPreviewActive,
+            "no loupe while the click would select the pin"
+        )
+
+        canvas.refresh()
+        XCTAssertFalse(
+            canvas.isMagnifierPreviewActive,
+            "a SwiftUI refresh must not bring the loupe back over the pin"
+        )
+
+        state.tool = .rectangle
+        canvas.keyDown(with: try makeKeyEvent(characters: "g", keyCode: 5))
+        XCTAssertEqual(state.tool, .magnifier)
+        XCTAssertFalse(
+            canvas.isMagnifierPreviewActive,
+            "a keyboard tool switch must not bring the loupe back over the pin"
+        )
+    }
+
+    func testMagnifierPreviewActivatesOffACounterAcrossRefresh() throws {
+        let state = try makeState()
+        let counter = Annotation(kind: .counter, points: [CGPoint(x: 10, y: 10)], number: 1)
+        state.annotations = [counter]
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseMoved(with: try makeMouseMovedEvent())
+        XCTAssertTrue(
+            canvas.isMagnifierPreviewActive,
+            "the loupe follows the cursor off the pin"
+        )
+
+        canvas.refresh()
+        XCTAssertTrue(canvas.isMagnifierPreviewActive)
+
+        canvas.mouseExited(with: try makeMouseExitedEvent())
+        XCTAssertFalse(canvas.isMagnifierPreviewActive, "leaving the canvas hides the loupe")
+    }
+
+    func testDrawingToolCounterPressMovesTheCounterNotTheOverlyingAnnotation() throws {
+        let state = try makeState()
+        let anchor = CGPoint(x: 76, y: 99)
+        let counter = Annotation(kind: .counter, points: [anchor], number: 1)
+        // The line is on top of the pin, so the generic topmost pick would take
+        // the line instead of the counter.
+        let line = Annotation(
+            kind: .line,
+            points: [CGPoint(x: 50, y: 75), CGPoint(x: 150, y: 75)],
+            color: .blue,
+            lineWidth: 4
+        )
+        state.annotations = [counter, line]
+        state.selectedAnnotationID = nil
+        state.tool = .counter
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 10, y: 0)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        XCTAssertEqual(state.selectedAnnotationID, counter.id)
+        XCTAssertEqual(
+            state.annotations.first { $0.id == counter.id }?.counterAnchor,
+            CGPoint(x: 86, y: 99),
+            "the press moves the counter under it"
+        )
+        XCTAssertEqual(
+            state.annotations.first { $0.id == line.id }?.bounds,
+            line.bounds,
+            "the overlying line must not move"
+        )
+    }
+
+    func testDrawingToolCounterPressMovesTheCounterNotTheSelectedHandle() throws {
+        let state = try makeState()
+        let anchor = CGPoint(x: 76, y: 99)
+        let counter = Annotation(kind: .counter, points: [anchor], number: 1)
+        // The rectangle's top-left handle sits exactly on the press point.
+        let rectangle = Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 100, y: 75), CGPoint(x: 160, y: 115)],
+            color: .green,
+            lineWidth: 4
+        )
+        state.annotations = [counter, rectangle]
+        state.selectedAnnotationID = rectangle.id
+        state.tool = .rectangle
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 10, y: 0)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        XCTAssertEqual(state.selectedAnnotationID, counter.id)
+        XCTAssertEqual(
+            state.annotations.first { $0.id == counter.id }?.counterAnchor,
+            CGPoint(x: 86, y: 99),
+            "the press moves the counter under it"
+        )
+        XCTAssertEqual(
+            state.annotations.first { $0.id == rectangle.id }?.bounds,
+            rectangle.bounds,
+            "the selected handle must not resize instead"
+        )
+    }
+
+    func testHoverCursorReResolvesAfterDeleteAndToolSwitch() {
+        // The pointer tool over a selected handle shows a resize cursor.
+        XCTAssertEqual(
+            CanvasView.resolvedHoverCursor(for: .pointer, overCounter: false, handleIndex: 4),
+            .resize(4)
+        )
+        // Deleting the selection (or switching away) leaves no handle, so the
+        // cursor must fall back to the arrow even without a mouse move.
+        XCTAssertEqual(
+            CanvasView.resolvedHoverCursor(for: .pointer, overCounter: false, handleIndex: nil),
+            .arrow
+        )
+        // Drawing tools keep their own cursor off a handle; over a counter the
+        // arrow always wins.
+        XCTAssertEqual(
+            CanvasView.resolvedHoverCursor(for: .rectangle, overCounter: false, handleIndex: nil),
+            .crosshair
+        )
+        XCTAssertEqual(
+            CanvasView.resolvedHoverCursor(for: .text, overCounter: false, handleIndex: nil),
+            .iBeam
+        )
+        for tool in EditorTool.allCases where tool != .text && tool != .pointer {
+            XCTAssertEqual(
+                CanvasView.resolvedHoverCursor(for: tool, overCounter: true, handleIndex: 0),
+                .arrow,
+                "\(tool.rawValue) shows the arrow over a counter even above a handle"
+            )
+        }
+    }
+
+    func testCounterSelectionDrawsTheAnchorMarkerWithoutAnOutline() throws {
+        let counter = Annotation(kind: .counter, points: [CGPoint(x: 60, y: 80)], number: 1)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 160,
+            height: 160,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 160, height: 160))
+        context.saveGState()
+        context.translateBy(x: 0, y: 160)
+        context.scaleBy(x: 1, y: -1)
+        CanvasView.drawSelection(for: counter, in: context, scale: 1, backingScale: 1)
+        context.restoreGState()
+        let layer = try XCTUnwrap(context.makeImage())
+
+        let centre = pixel(layer, x: 60, y: 80)
+        XCTAssertGreaterThan(centre.r, 240)
+        XCTAssertGreaterThan(centre.g, 240)
+        XCTAssertGreaterThan(centre.b, 240)
+        XCTAssertEqual(centre.a, 255, "the anchor pixel is opaque white")
+
+        // The marker is centred on the anchor: samples inside are opaque.
+        for point in [
+            CGPoint(x: 57, y: 80), CGPoint(x: 63, y: 80),
+            CGPoint(x: 60, y: 77), CGPoint(x: 60, y: 83),
+        ] {
+            XCTAssertEqual(
+                pixel(layer, x: Int(point.x), y: Int(point.y)).a,
+                255,
+                "the marker is centred on the anchor"
+            )
+        }
+        // ... and nothing is drawn past the marker.
+        for point in [
+            CGPoint(x: 54, y: 80), CGPoint(x: 66, y: 80),
+            CGPoint(x: 60, y: 74), CGPoint(x: 60, y: 86),
+        ] {
+            XCTAssertEqual(
+                pixel(layer, x: Int(point.x), y: Int(point.y)).a,
+                0,
+                "no outline is drawn beyond the anchor marker"
+            )
+        }
+        // The badge spans x 60...108, y 32...80; the generic accent outline
+        // would land on its edge. Just outside it stays transparent.
+        XCTAssertEqual(
+            pixel(layer, x: 109, y: 56).a,
+            0,
+            "no accent outline is stroked around the counter bounds"
+        )
+    }
+
     func testCounterToolUsesTheNumberedCircleSymbol() {
         XCTAssertEqual(EditorTool.counter.symbolName, "1.circle")
     }
@@ -1857,16 +2062,60 @@ final class AnnotationTests: XCTestCase {
     }
 
     private func makeMouseDownEvent() throws -> NSEvent {
-        try XCTUnwrap(NSEvent.mouseEvent(
-            with: .leftMouseDown,
+        try makeMouseEvent(.leftMouseDown)
+    }
+
+    private func makeMouseDraggedEvent(location: CGPoint) throws -> NSEvent {
+        try makeMouseEvent(.leftMouseDragged, location: location)
+    }
+
+    private func makeMouseMovedEvent(location: CGPoint = .zero) throws -> NSEvent {
+        try makeMouseEvent(.mouseMoved, location: location)
+    }
+
+    private func makeMouseExitedEvent() throws -> NSEvent {
+        try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseExited,
             location: .zero,
             modifierFlags: [],
             timestamp: 0,
             windowNumber: 0,
             context: nil,
             eventNumber: 0,
+            trackingNumber: 0,
+            userData: nil
+        ))
+    }
+
+    private func makeMouseEvent(
+        _ type: NSEvent.EventType,
+        location: CGPoint = .zero
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
             clickCount: 1,
-            pressure: 1
+            pressure: type == .leftMouseDown ? 1 : 0
+        ))
+    }
+
+    private func makeKeyEvent(characters: String, keyCode: UInt16) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
         ))
     }
 

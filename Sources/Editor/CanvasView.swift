@@ -99,9 +99,13 @@ final class CanvasView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { false }
 
+    /// Whether the live loupe would be drawn at the tracked cursor.
+    var isMagnifierPreviewActive: Bool { magnifier.isActive }
+
     func refresh() {
-        // Switching tools hides the loupe without waiting for the mouse to move.
-        magnifier.isActive = state.tool == .magnifier
+        // Tool switches and other SwiftUI refreshes must derive the loupe from
+        // the last cursor position, not switch it on unconditionally.
+        refreshHoverState()
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
     }
@@ -116,6 +120,10 @@ final class CanvasView: NSView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             removeKeyMonitor()
+            // The pointer is no longer over this canvas; clear the tracked
+            // point so a re-shown window cannot restore a stale hover or loupe.
+            magnifier.cursor = nil
+            refreshHoverState()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -268,27 +276,26 @@ final class CanvasView: NSView {
 
     private func drawSelection(in context: CGContext, scale: CGFloat, backingScale: CGFloat) {
         guard let annotation = state.selectedAnnotation else { return }
+        Self.drawSelection(for: annotation, in: context, scale: scale, backingScale: backingScale)
+    }
 
-        if !Self.drawsSelectionOutline(for: annotation.kind) {
-            // Counters get no accent outline and no handles: the selection
-            // chrome is a small white rounded square on the click anchor.
-            let rect = Self.counterAnchorMarkerRect(anchor: annotation.counterAnchor, scale: scale)
-            let radius = rect.width * 0.3
-            let path = CGPath(
-                roundedRect: rect,
-                cornerWidth: radius,
-                cornerHeight: radius,
-                transform: nil
+    /// Draws the selection chrome for one annotation. Counters get no accent
+    /// outline and no handles: the chrome is a small white rounded square on
+    /// the click anchor. Exposed so a bitmap-context test can exercise the same
+    /// path the canvas uses.
+    static func drawSelection(
+        for annotation: Annotation,
+        in context: CGContext,
+        scale: CGFloat,
+        backingScale: CGFloat
+    ) {
+        if !drawsSelectionOutline(for: annotation.kind) {
+            drawCounterAnchorMarker(
+                anchor: annotation.counterAnchor,
+                scale: scale,
+                backingScale: backingScale,
+                in: context
             )
-            context.saveGState()
-            context.addPath(path)
-            context.setFillColor(NSColor.white.cgColor)
-            context.fillPath()
-            context.addPath(path)
-            context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-            context.setLineWidth(1 / (scale * max(backingScale, 1)))
-            context.strokePath()
-            context.restoreGState()
             return
         }
 
@@ -317,6 +324,33 @@ final class CanvasView: NSView {
         context.restoreGState()
     }
 
+    /// A white rounded square with a hairline accent border, centred on the
+    /// counter's click anchor.
+    static func drawCounterAnchorMarker(
+        anchor: CGPoint,
+        scale: CGFloat,
+        backingScale: CGFloat,
+        in context: CGContext
+    ) {
+        let rect = counterAnchorMarkerRect(anchor: anchor, scale: scale)
+        let radius = rect.width * 0.3
+        let path = CGPath(
+            roundedRect: rect,
+            cornerWidth: radius,
+            cornerHeight: radius,
+            transform: nil
+        )
+        context.saveGState()
+        context.addPath(path)
+        context.setFillColor(NSColor.white.cgColor)
+        context.fillPath()
+        context.addPath(path)
+        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        context.setLineWidth(1 / (scale * max(backingScale, 1)))
+        context.strokePath()
+        context.restoreGState()
+    }
+
     /// Selection chrome for a counter: a small white rounded square centred on
     /// the pin's click anchor. `scale` is points per image pixel, so the marker
     /// keeps the same size on screen at any zoom.
@@ -342,12 +376,15 @@ final class CanvasView: NSView {
         case arrow
         case crosshair
         case iBeam
+        case resize(Int)
 
+        @MainActor
         var nsCursor: NSCursor {
             switch self {
             case .arrow: return .arrow
             case .crosshair: return .crosshair
             case .iBeam: return .iBeam
+            case .resize(let index): return CanvasView.cursor(forHandle: index)
             }
         }
     }
@@ -369,6 +406,63 @@ final class CanvasView: NSView {
     static func selectsCounterBeforeDrawing(tool: EditorTool, counterHit: Bool) -> Bool {
         guard counterHit else { return false }
         return tool != .text && tool != .pointer
+    }
+
+    /// Cursor for the current hover. Drawing tools own the cursor over the
+    /// canvas; the pointer tool falls back to the selected annotation's handle
+    /// cursor. Re-resolving this from the last cursor position keeps the arrow
+    /// from going stale after a delete or a tool switch.
+    static func resolvedHoverCursor(
+        for tool: EditorTool,
+        overCounter: Bool,
+        handleIndex: Int?
+    ) -> HoverCursor {
+        if let cursor = hoverCursor(for: tool, overCounter: overCounter) {
+            return cursor
+        }
+        if let handleIndex {
+            return .resize(handleIndex)
+        }
+        return .arrow
+    }
+
+    /// Re-derives the hovered pin, the live loupe and the cursor from the last
+    /// cursor position. One source of truth for pointer moves and for state
+    /// changes that happen without the mouse moving (refresh, delete, tool
+    /// switch, window detach).
+    private func refreshHoverState() {
+        if let point = magnifier.cursor {
+            hoveredCounterID = state.counterAnnotation(at: point, tolerance: hitTolerance)?.id
+        } else {
+            hoveredCounterID = nil
+        }
+
+        let wasActive = magnifier.isActive
+        updateMagnifierPreview()
+        if magnifier.isActive != wasActive {
+            needsDisplay = true
+        }
+
+        guard let point = magnifier.cursor else { return }
+        let selectedHandleIndex = state.selectedAnnotation.flatMap {
+            handleIndex(at: point, of: $0)
+        }
+        Self.resolvedHoverCursor(
+            for: state.tool,
+            overCounter: hoveredCounterID != nil,
+            handleIndex: selectedHandleIndex
+        ).nsCursor.set()
+    }
+
+    /// The live loupe is only honest where a magnifier press would place a
+    /// lens, so it stays hidden while the cursor is over a counter.
+    private func updateMagnifierPreview() {
+        guard let point = magnifier.cursor else {
+            magnifier.isActive = false
+            return
+        }
+        magnifier.isActive = state.tool == .magnifier
+            && state.counterAnnotation(at: point, tolerance: hitTolerance) == nil
     }
 
     // MARK: - Mouse
@@ -410,11 +504,12 @@ final class CanvasView: NSView {
             // drawing or placing on top of it; the counter tool included, so a
             // click on an existing pin selects it rather than adding a new one.
             let hitPoint = imagePoint(for: event)
-            if Self.selectsCounterBeforeDrawing(
-                tool: state.tool,
-                counterHit: state.counterAnnotation(at: hitPoint, tolerance: hitTolerance) != nil
-            ) {
-                pointerDown(at: hitPoint)
+            if let counter = state.counterAnnotation(at: hitPoint, tolerance: hitTolerance),
+               Self.selectsCounterBeforeDrawing(tool: state.tool, counterHit: true) {
+                // Pick up this exact counter. `pointerDown` would first resize
+                // a selected handle or grab the topmost annotation, which may
+                // be a line or text stacked over the pin.
+                beginMoving(counter, at: hitPoint)
                 needsDisplay = true
                 return
             }
@@ -431,6 +526,8 @@ final class CanvasView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let point = clampedImagePoint(for: event)
+        // The drag point is the current cursor position.
+        magnifier.cursor = point
         switch dragMode {
         case .none:
             break
@@ -451,6 +548,9 @@ final class CanvasView: NSView {
                 option: event.modifierFlags.contains(.option)
             )
         }
+        // Resolve hover after the annotation moved, so a counter under the
+        // pointer keeps the loupe hidden for the whole drag.
+        refreshHoverState()
         needsDisplay = true
     }
 
@@ -476,42 +576,17 @@ final class CanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let point = imagePoint(for: event)
-        magnifier.cursor = point
-        hoveredCounterID = state.counterAnnotation(at: point, tolerance: hitTolerance)?.id
-
+        magnifier.cursor = imagePoint(for: event)
+        refreshHoverState()
         if state.tool == .magnifier {
-            // The click selects the pin instead of placing a lens, so the live
-            // loupe would lie about what the click does.
-            let showLoupe = hoveredCounterID == nil
-            if magnifier.isActive != showLoupe {
-                magnifier.isActive = showLoupe
-            }
+            // The lens follows the cursor, so repaint on every move.
             needsDisplay = true
-        }
-
-        if let cursor = Self.hoverCursor(for: state.tool, overCounter: hoveredCounterID != nil) {
-            cursor.nsCursor.set()
-            return
-        }
-
-        guard let selected = state.selectedAnnotation else {
-            NSCursor.arrow.set()
-            return
-        }
-        if let index = handleIndex(at: point, of: selected) {
-            Self.cursor(forHandle: index).set()
-        } else {
-            NSCursor.arrow.set()
         }
     }
 
     override func mouseExited(with event: NSEvent) {
         magnifier.cursor = nil
-        hoveredCounterID = nil
-        if magnifier.isActive {
-            needsDisplay = true
-        }
+        refreshHoverState()
     }
 
     private func pointerDown(at point: CGPoint) {
@@ -524,15 +599,21 @@ final class CanvasView: NSView {
         }
 
         if let hit = state.annotations.reversed().first(where: { $0.hitTest(point, tolerance: hitTolerance) }) {
-            state.selectedAnnotationID = hit.id
-            state.beginGesture()
-            originalAnnotation = hit
-            dragOrigin = point
-            dragMode = .moving
+            beginMoving(hit, at: point)
         } else {
             state.selectedAnnotationID = nil
             dragMode = .none
         }
+    }
+
+    /// Starts a move on `annotation` exactly, without considering handles or
+    /// annotations stacked above it.
+    private func beginMoving(_ annotation: Annotation, at point: CGPoint) {
+        state.selectedAnnotationID = annotation.id
+        state.beginGesture()
+        originalAnnotation = annotation
+        dragOrigin = point
+        dragMode = .moving
     }
 
     private func handleIndex(at point: CGPoint, of annotation: Annotation) -> Int? {
@@ -741,6 +822,8 @@ final class CanvasView: NSView {
         case 51, 117:
             finishNudgeBurst()
             state.deleteSelected()
+            // The selected handle may have vanished under a stationary cursor.
+            refreshHoverState()
             needsDisplay = true
             return true
         case 123:
@@ -780,7 +863,7 @@ final class CanvasView: NSView {
         case "g": state.tool = .magnifier
         default: return false
         }
-        magnifier.isActive = state.tool == .magnifier
+        refreshHoverState()
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
         return true
