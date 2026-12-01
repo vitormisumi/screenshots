@@ -39,7 +39,14 @@ final class AppEnvironment {
             defer { isCapturing = false }
             do {
                 let frame = try await captureService.captureScreen()
-                copyToPasteboard(frame.image)
+                let encoded = await encode(frame.image)
+
+                // Only touch the pasteboard once the PNG exists; a failed
+                // encode leaves the previous clipboard contents intact.
+                guard let png = encoded.png else {
+                    throw CaptureCopyError.encodingFailed
+                }
+                try copyToPasteboard(png: png, tiff: encoded.tiff)
                 hud.show("Copied")
             } catch is CancellationError {
                 return
@@ -53,17 +60,54 @@ final class AppEnvironment {
         }
     }
 
-    private func copyToPasteboard(_ image: CGImage) {
+    /// Encodes off the main actor so a native-resolution capture does not block
+    /// the menu bar while the PNG and TIFF are produced.
+    private func encode(_ image: CGImage) async -> EncodedImage {
+        let box = SendableImage(image: image)
+        return await Task.detached(priority: .userInitiated) {
+            EncodedImage(
+                png: ImageIO.pngData(box.image),
+                tiff: ImageIO.tiffData(box.image)
+            )
+        }.value
+    }
+
+    private func copyToPasteboard(png: Data, tiff: Data?) throws {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
         let item = NSPasteboardItem()
-        if let png = ImageIO.pngData(image) {
-            item.setData(png, forType: .png)
-        }
-        if let tiff = ImageIO.tiffData(image) {
+        item.setData(png, forType: .png)
+        if let tiff {
             item.setData(tiff, forType: .tiff)
         }
-        pasteboard.writeObjects([item])
+        guard pasteboard.writeObjects([item]) else {
+            throw CaptureCopyError.pasteboardWriteFailed
+        }
+    }
+}
+
+/// `CGImage` is immutable, so moving it to the encoding task is safe even
+/// though Core Graphics types are not marked `Sendable`.
+private struct SendableImage: @unchecked Sendable {
+    let image: CGImage
+}
+
+private struct EncodedImage {
+    let png: Data?
+    let tiff: Data?
+}
+
+private enum CaptureCopyError: LocalizedError {
+    case encodingFailed
+    case pasteboardWriteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .encodingFailed:
+            return "The screenshot could not be encoded as PNG."
+        case .pasteboardWriteFailed:
+            return "The screenshot could not be written to the pasteboard."
+        }
     }
 }

@@ -7,6 +7,7 @@ final class HUDPanel {
     private var panel: NSPanel?
     private var label: NSTextField?
     private var dismissWorkItem: DispatchWorkItem?
+    private var generation = 0
 
     func show(_ text: String) {
         let panel = panel ?? makePanel()
@@ -14,25 +15,39 @@ final class HUDPanel {
         label?.stringValue = text
         layout(panel: panel)
 
+        generation &+= 1
+        let currentGeneration = generation
+
         dismissWorkItem?.cancel()
-        panel.alphaValue = 1
+        // Override a fade that may still be in flight so a rapid second HUD
+        // stays fully visible.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.orderFrontRegardless()
 
         let work = DispatchWorkItem { [weak self] in
-            self?.fadeOut()
+            self?.fadeOut(generation: currentGeneration)
         }
         dismissWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
     }
 
-    private func fadeOut() {
-        guard let panel else { return }
+    private func fadeOut(generation: Int) {
+        guard generation == self.generation, let panel else { return }
+        let fadeGeneration = generation
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             panel.animator().alphaValue = 0
-        } completionHandler: { [weak panel] in
-            panel?.orderOut(nil)
-            panel?.alphaValue = 1
+        } completionHandler: { [weak self, weak panel] in
+            // The completion runs on the main thread after the fade.
+            MainActor.assumeIsolated {
+                // A show() that landed during the fade owns the panel now.
+                guard let self, fadeGeneration == self.generation else { return }
+                panel?.orderOut(nil)
+                panel?.alphaValue = 1
+            }
         }
     }
 

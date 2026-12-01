@@ -42,37 +42,49 @@ final class ScreenCaptureService {
             throw ScreenCaptureError.noDisplayForPointer
         }
 
-        let image = try await captureDisplay(display, in: content)
+        let capture = try await captureDisplay(display, in: content)
         return CapturedFrame(
-            image: image,
+            image: capture.image,
             kind: .screen,
             display: display,
-            scale: Self.scale(for: display)
+            scale: capture.scale
         )
     }
 
     /// Captures the display and crops `area` (display-local AppKit points) out
-    /// of it at device pixels.
-    func capture(area: CGRect, in display: SCDisplay, scale: CGFloat) async throws -> CGImage {
+    /// of it at device pixels. The scale comes from the captured bitmap, not
+    /// from the caller.
+    func capture(area: CGRect, in display: SCDisplay) async throws -> CGImage {
         let content = try await shareableContent()
-        let full = try await captureDisplay(display, in: content)
-        let pixels = ScreenGeometry.pixelRect(
-            area,
+        let capture = try await captureDisplay(display, in: content)
+        let image = capture.image
+
+        guard display.frame.width > 0, image.width > 0 else {
+            throw ScreenCaptureError.emptyCapture
+        }
+        let scale = CGFloat(image.width) / display.frame.width
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+
+        guard let crop = ScreenGeometry.cropRect(
+            for: area,
             displayHeight: display.frame.height,
-            scale: scale
-        )
-        guard let cropped = full.cropping(to: pixels) else {
+            scale: scale,
+            imageBounds: bounds
+        ), let cropped = image.cropping(to: crop) else {
             throw ScreenCaptureError.emptyCapture
         }
         return ImageIO.sRGB(cropped)
     }
 
-    /// Captures a single window without its shadow.
-    func capture(window: SCWindow, scale: CGFloat) async throws -> CGImage {
+    /// Captures a single window without its shadow, at the display's true pixel
+    /// scale.
+    func capture(window: SCWindow) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = CGFloat(filter.pointPixelScale)
+
         let configuration = SCStreamConfiguration()
-        configuration.width = Int((window.frame.width * scale).rounded())
-        configuration.height = Int((window.frame.height * scale).rounded())
+        configuration.width = ScreenGeometry.pixelValue(window.frame.width, scale: scale)
+        configuration.height = ScreenGeometry.pixelValue(window.frame.height, scale: scale)
         configuration.showsCursor = false
         configuration.captureResolution = .best
         configuration.scalesToFit = false
@@ -87,14 +99,20 @@ final class ScreenCaptureService {
 
     // MARK: - Internals
 
-    private func captureDisplay(_ display: SCDisplay, in content: SCShareableContent) async throws -> CGImage {
+    private func captureDisplay(
+        _ display: SCDisplay,
+        in content: SCShareableContent
+    ) async throws -> (image: CGImage, scale: CGFloat) {
         let filter = contentFilter(for: display, in: content)
-        let configuration = streamConfiguration(for: display)
+        // SCDisplay dimensions are points; the filter knows the display's true
+        // pixel scale, which SCStreamConfiguration's pixel dimensions need.
+        let scale = CGFloat(filter.pointPixelScale)
+        let configuration = streamConfiguration(for: display, scale: scale)
         let image = try await SCScreenshotManager.captureImage(
             contentFilter: filter,
             configuration: configuration
         )
-        return ImageIO.sRGB(image)
+        return (ImageIO.sRGB(image), scale)
     }
 
     private func contentFilter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
@@ -111,18 +129,13 @@ final class ScreenCaptureService {
         )
     }
 
-    private func streamConfiguration(for display: SCDisplay) -> SCStreamConfiguration {
+    private func streamConfiguration(for display: SCDisplay, scale: CGFloat) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
-        configuration.width = display.width
-        configuration.height = display.height
+        configuration.width = ScreenGeometry.pixelValue(CGFloat(display.width), scale: scale)
+        configuration.height = ScreenGeometry.pixelValue(CGFloat(display.height), scale: scale)
         configuration.showsCursor = false
         configuration.captureResolution = .best
         configuration.scalesToFit = false
         return configuration
-    }
-
-    static func scale(for display: SCDisplay) -> CGFloat {
-        guard display.frame.width > 0 else { return 1 }
-        return CGFloat(display.width) / display.frame.width
     }
 }

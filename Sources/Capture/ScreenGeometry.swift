@@ -1,10 +1,17 @@
 import AppKit
 import ScreenCaptureKit
 
-/// The geometry of a display in both AppKit points and device pixels.
+/// An AppKit screen frame paired with the `CGDirectDisplayID` it belongs to.
 ///
-/// Pure value type so geometry decisions can be unit-tested without building an
-/// `SCDisplay` (which ScreenCaptureKit does not allow).
+/// AppKit frames use a bottom-left origin; `SCDisplay.frame` is Quartz
+/// (top-left origin), so display selection must not mix the two.
+struct ScreenFrame: Equatable {
+    let displayID: CGDirectDisplayID
+    let frame: CGRect
+}
+
+/// A display's geometry in AppKit points and device pixels. Constructed with
+/// explicit pixel dimensions: `SCDisplay.width/height` are points, not pixels.
 struct DisplayDescriptor: Equatable {
     let displayID: CGDirectDisplayID
     let frame: CGRect
@@ -18,15 +25,6 @@ struct DisplayDescriptor: Equatable {
         self.pixelHeight = pixelHeight
     }
 
-    init(display: SCDisplay) {
-        self.init(
-            displayID: display.displayID,
-            frame: display.frame,
-            pixelWidth: display.width,
-            pixelHeight: display.height
-        )
-    }
-
     /// Device pixels per AppKit point (2 on Retina displays).
     var scale: CGFloat {
         guard frame.width > 0 else { return 1 }
@@ -35,42 +33,51 @@ struct DisplayDescriptor: Equatable {
 }
 
 enum ScreenGeometry {
-    /// The display whose AppKit frame contains `point`, falling back to
-    /// `fallback` and then to the first display.
-    static func descriptor(
+    /// The display whose AppKit frame contains `point`, or `fallback` when no
+    /// screen contains it.
+    static func screenID(
         for point: CGPoint,
-        in descriptors: [DisplayDescriptor],
-        fallback: DisplayDescriptor?
-    ) -> DisplayDescriptor? {
-        if let hit = descriptors.first(where: { $0.frame.contains(point) }) {
-            return hit
+        in screens: [ScreenFrame],
+        fallback: CGDirectDisplayID? = nil
+    ) -> CGDirectDisplayID? {
+        if let hit = screens.first(where: { $0.frame.contains(point) }) {
+            return hit.displayID
         }
-        return fallback ?? descriptors.first
+        return fallback
     }
 
-    /// Matches the mouse display by `SCDisplay.displayID` / `NSScreenNumber`,
-    /// falling back to the main screen.
+    /// Matches the mouse display by `SCDisplay.displayID` / `NSScreenNumber`.
+    /// Points come in AppKit coordinates and are tested against `NSScreen.frame`;
+    /// the matching `SCDisplay` is then looked up by display ID.
     static func display(
         for point: CGPoint,
         in screens: [NSScreen],
         displays: [SCDisplay]
     ) -> (SCDisplay, NSScreen)? {
-        let descriptors = displays.map(DisplayDescriptor.init(display:))
-        let mainScreen = NSScreen.main
-        let fallback = mainScreen.flatMap { screen in
-            descriptors.first { $0.displayID == screen.displayID }
+        let screenFrames = screens.compactMap { screen -> ScreenFrame? in
+            guard let displayID = screen.displayID else { return nil }
+            return ScreenFrame(displayID: displayID, frame: screen.frame)
         }
+        let fallbackID = NSScreen.main?.displayID ?? screenFrames.first?.displayID
 
-        guard let chosen = descriptor(for: point, in: descriptors, fallback: fallback),
-              let display = displays.first(where: { $0.displayID == chosen.displayID }) else {
+        guard let chosenID = screenID(for: point, in: screenFrames, fallback: fallbackID) else {
             return nil
         }
-
-        let screen = screens.first(where: { $0.displayID == chosen.displayID })
-            ?? mainScreen
-            ?? screens.first
-        guard let screen else { return nil }
+        guard let display = displays.first(where: { $0.displayID == chosenID }) ?? displays.first else {
+            return nil
+        }
+        guard let screen = screens.first(where: { $0.displayID == chosenID })
+            ?? NSScreen.main
+            ?? screens.first else {
+            return nil
+        }
         return (display, screen)
+    }
+
+    /// Converts points to whole device pixels, never below one.
+    static func pixelValue(_ points: CGFloat, scale: CGFloat) -> Int {
+        guard scale > 0 else { return 1 }
+        return max(1, Int((points * scale).rounded()))
     }
 
     /// Converts an AppKit rect in display-local points (bottom-left origin) to
@@ -83,6 +90,22 @@ enum ScreenGeometry {
             width: (rect.width * scale).rounded(),
             height: (rect.height * scale).rounded()
         )
+    }
+
+    /// The pixel crop for an AppKit area, clamped to the captured image.
+    /// Returns nil when the scale is invalid or nothing positive remains.
+    static func cropRect(
+        for rect: CGRect,
+        displayHeight: CGFloat,
+        scale: CGFloat,
+        imageBounds: CGRect
+    ) -> CGRect? {
+        guard scale > 0, imageBounds.width >= 1, imageBounds.height >= 1 else { return nil }
+
+        let pixels = pixelRect(rect, displayHeight: displayHeight, scale: scale)
+        let clamped = pixels.intersection(imageBounds)
+        guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else { return nil }
+        return clamped
     }
 }
 

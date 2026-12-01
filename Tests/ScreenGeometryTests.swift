@@ -3,65 +3,81 @@ import XCTest
 @testable import Screenshots
 
 final class ScreenGeometryTests: XCTestCase {
-    /// 1512 pt wide, 3024 px: a 2× Retina display.
-    private let builtIn = DisplayDescriptor(
-        displayID: 1,
-        frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
-        pixelWidth: 3024,
-        pixelHeight: 1964
-    )
+    /// 1512 × 982 pt main display at the AppKit origin.
+    private let main = ScreenFrame(displayID: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
 
-    /// 2560 pt wide, 2560 px: a 1× external display to the right.
-    private let external = DisplayDescriptor(
-        displayID: 2,
-        frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
-        pixelWidth: 2560,
-        pixelHeight: 1440
-    )
+    /// Same-size display above the main one, in AppKit coordinates.
+    private let above = ScreenFrame(displayID: 2, frame: CGRect(x: 0, y: 982, width: 1512, height: 982))
 
-    // MARK: - Scale
+    /// 2560 × 1440 display to the right with tops aligned: its AppKit frame
+    /// extends below the main display because it is taller.
+    private let right = ScreenFrame(displayID: 3, frame: CGRect(x: 1512, y: -458, width: 2560, height: 1440))
 
-    func testScaleIsPixelWidthOverFrameWidth() {
-        XCTAssertEqual(builtIn.scale, 2, accuracy: 0.0001)
-        XCTAssertEqual(external.scale, 1, accuracy: 0.0001)
+    // MARK: - AppKit display selection
+
+    func testSelectsMainScreenBelowTheUpperDisplay() {
+        XCTAssertEqual(ScreenGeometry.screenID(for: CGPoint(x: 100, y: 100), in: [main, above]), 1)
+    }
+
+    func testSelectsDisplayAboveTheMainScreen() {
+        XCTAssertEqual(ScreenGeometry.screenID(for: CGPoint(x: 100, y: 1200), in: [main, above]), 2)
+    }
+
+    func testSelectsMismatchedHeightDisplayBesideMain() {
+        // Inside the taller right display, both at main height and below it.
+        XCTAssertEqual(ScreenGeometry.screenID(for: CGPoint(x: 2000, y: 100), in: [main, right]), 3)
+        XCTAssertEqual(ScreenGeometry.screenID(for: CGPoint(x: 2000, y: -300), in: [main, right]), 3)
+        XCTAssertEqual(ScreenGeometry.screenID(for: CGPoint(x: 100, y: 100), in: [main, right]), 1)
+    }
+
+    func testOffscreenPointUsesExplicitFallback() {
+        let offscreen = CGPoint(x: 100, y: -300)
+        XCTAssertNil(ScreenGeometry.screenID(for: offscreen, in: [main, right]))
+        XCTAssertEqual(ScreenGeometry.screenID(for: offscreen, in: [main, right], fallback: 3), 3)
+    }
+
+    func testNoScreensReturnsNil() {
+        XCTAssertNil(ScreenGeometry.screenID(for: .zero, in: []))
+        XCTAssertNil(ScreenGeometry.display(for: .zero, in: [], displays: []))
+    }
+
+    // MARK: - Retina conversion
+
+    func testRetinaOutputPixelsAreDoubleThePoints() {
+        let descriptor = DisplayDescriptor(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            pixelWidth: 3024,
+            pixelHeight: 1964
+        )
+
+        XCTAssertEqual(descriptor.scale, 2, accuracy: 0.0001)
+        XCTAssertEqual(ScreenGeometry.pixelValue(1512, scale: 2), 3024)
+        XCTAssertEqual(ScreenGeometry.pixelValue(982, scale: 2), 1964)
+        XCTAssertEqual(ScreenGeometry.pixelValue(descriptor.frame.width, scale: descriptor.scale), 3024)
+        XCTAssertEqual(ScreenGeometry.pixelValue(descriptor.frame.height, scale: descriptor.scale), 1964)
+    }
+
+    func testPixelValueNeverReturnsZero() {
+        XCTAssertEqual(ScreenGeometry.pixelValue(0, scale: 2), 1)
+        XCTAssertEqual(ScreenGeometry.pixelValue(100, scale: 0), 1)
+    }
+
+    func testNonRetinaScaleIsOne() {
+        let display = DisplayDescriptor(
+            displayID: 2,
+            frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
+            pixelWidth: 2560,
+            pixelHeight: 1440
+        )
+
+        XCTAssertEqual(display.scale, 1, accuracy: 0.0001)
     }
 
     func testZeroWidthFrameFallsBackToOne() {
         let degenerate = DisplayDescriptor(displayID: 9, frame: .zero, pixelWidth: 0, pixelHeight: 0)
 
         XCTAssertEqual(degenerate.scale, 1, accuracy: 0.0001)
-    }
-
-    // MARK: - Display under a point
-
-    func testChoosesDisplayContainingPoint() {
-        XCTAssertEqual(
-            ScreenGeometry.descriptor(for: CGPoint(x: 10, y: 10), in: [builtIn, external], fallback: nil),
-            builtIn
-        )
-        XCTAssertEqual(
-            ScreenGeometry.descriptor(for: CGPoint(x: 2000, y: 900), in: [builtIn, external], fallback: nil),
-            external
-        )
-    }
-
-    func testOffscreenPointUsesExplicitFallback() {
-        XCTAssertEqual(
-            ScreenGeometry.descriptor(for: CGPoint(x: -5000, y: -5000), in: [builtIn, external], fallback: external),
-            external
-        )
-    }
-
-    func testOffscreenPointWithoutFallbackUsesFirstDisplay() {
-        XCTAssertEqual(
-            ScreenGeometry.descriptor(for: CGPoint(x: -5000, y: -5000), in: [builtIn, external], fallback: nil),
-            builtIn
-        )
-    }
-
-    func testNoDescriptorsReturnsNil() {
-        XCTAssertNil(ScreenGeometry.descriptor(for: .zero, in: [], fallback: nil))
-        XCTAssertNil(ScreenGeometry.display(for: .zero, in: [], displays: []))
     }
 
     // MARK: - Pixel rect
@@ -97,5 +113,74 @@ final class ScreenGeometryTests: XCTestCase {
         let pixels = ScreenGeometry.pixelRect(rect, displayHeight: 100, scale: 1)
 
         XCTAssertEqual(pixels, CGRect(x: 40, y: 40, width: 10, height: 20))
+    }
+
+    // MARK: - Crop rect
+
+    func testCropRectWithinTheImageIsUnchanged() {
+        let area = CGRect(x: 100, y: 200, width: 300, height: 400)
+        let image = CGRect(x: 0, y: 0, width: 3024, height: 1964)
+
+        let crop = ScreenGeometry.cropRect(
+            for: area,
+            displayHeight: 982,
+            scale: 2,
+            imageBounds: image
+        )
+
+        XCTAssertEqual(crop, CGRect(x: 200, y: 764, width: 600, height: 800))
+    }
+
+    func testCropRectClampsToImageBounds() {
+        // The area runs past the right edge and above the top of the display.
+        let area = CGRect(x: 1400, y: 900, width: 200, height: 200)
+        let image = CGRect(x: 0, y: 0, width: 3024, height: 1964)
+
+        let crop = ScreenGeometry.cropRect(
+            for: area,
+            displayHeight: 982,
+            scale: 2,
+            imageBounds: image
+        )
+
+        // Unclamped: x 2800, y -236, 400 × 400.
+        XCTAssertEqual(crop, CGRect(x: 2800, y: 0, width: 224, height: 164))
+    }
+
+    func testCropRectReturnsNilWhenEntirelyOutside() {
+        let area = CGRect(x: -500, y: -500, width: 100, height: 100)
+
+        XCTAssertNil(
+            ScreenGeometry.cropRect(
+                for: area,
+                displayHeight: 982,
+                scale: 2,
+                imageBounds: CGRect(x: 0, y: 0, width: 3024, height: 1964)
+            )
+        )
+    }
+
+    func testCropRectRequiresPositiveArea() {
+        let image = CGRect(x: 0, y: 0, width: 3024, height: 1964)
+
+        XCTAssertNil(
+            ScreenGeometry.cropRect(
+                for: CGRect(x: 100, y: 200, width: 0, height: 0),
+                displayHeight: 982,
+                scale: 2,
+                imageBounds: image
+            )
+        )
+    }
+
+    func testCropRectRequiresPositiveScale() {
+        XCTAssertNil(
+            ScreenGeometry.cropRect(
+                for: CGRect(x: 100, y: 200, width: 300, height: 400),
+                displayHeight: 982,
+                scale: 0,
+                imageBounds: CGRect(x: 0, y: 0, width: 3024, height: 1964)
+            )
+        )
     }
 }
