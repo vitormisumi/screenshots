@@ -84,17 +84,18 @@ struct EditorView: View {
         )
     }
 
+    private static let supportedKinds: Set<AnnotationKind> = [
+        .text, .counter, .blur, .zoom, .magnifier, .spotlight,
+    ]
+
     static func preferredOptionKind(
         selected: AnnotationKind?,
         tool: AnnotationKind?
     ) -> AnnotationKind? {
-        let supported: Set<AnnotationKind> = [
-            .text, .counter, .blur, .zoom, .magnifier, .spotlight,
-        ]
-        if let selected, supported.contains(selected) {
+        if let selected, supportedKinds.contains(selected) {
             return selected
         }
-        if let tool, supported.contains(tool) {
+        if let tool, supportedKinds.contains(tool) {
             return tool
         }
         return nil

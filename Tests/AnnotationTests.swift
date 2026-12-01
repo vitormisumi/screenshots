@@ -1119,6 +1119,48 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(state.canUndo, "option edits stay undo-neutral")
     }
 
+    func testInlineTextFieldFrameFollowsTheFontBothWays() throws {
+        let smallFont = NSFont.systemFont(ofSize: 48)
+        let largeFont = NSFont.systemFont(ofSize: 240)
+
+        let small = TextEditingOverlay.fieldFrame(text: "Hello", font: smallFont)
+        let large = TextEditingOverlay.fieldFrame(text: "Hello", font: largeFont)
+        XCTAssertGreaterThan(large.width, small.width)
+        XCTAssertGreaterThan(large.height, small.height)
+
+        let empty = TextEditingOverlay.fieldFrame(text: "", font: smallFont)
+        XCTAssertGreaterThanOrEqual(empty.width, 50, "empty text keeps a 40 pt minimum plus padding")
+        XCTAssertGreaterThanOrEqual(
+            empty.height,
+            ceil(smallFont.ascender - smallFont.descender + smallFont.leading)
+        )
+
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 300))
+        let overlay = TextEditingOverlay()
+        overlay.begin(
+            at: CGPoint(x: 20, y: 30),
+            in: host,
+            text: "Hello",
+            font: largeFont,
+            color: .black,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        XCTAssertEqual(field.frame.size, large.size)
+
+        overlay.update(font: smallFont, color: .red)
+        XCTAssertEqual(field.frame.size, small.size, "the frame shrinks back with the font")
+        XCTAssertEqual(field.frame.origin, CGPoint(x: 18, y: 29))
+        XCTAssertEqual(field.font?.pointSize, 48)
+        XCTAssertEqual(field.textColor, .red)
+        XCTAssertGreaterThanOrEqual(
+            field.frame.height,
+            ceil(smallFont.ascender - smallFont.descender + smallFont.leading),
+            "the line height is not clipped"
+        )
+    }
+
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
         let state = try makeState()
         let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))

@@ -11,8 +11,23 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
 
     var isEditing: Bool { field != nil }
 
-    /// Applies a live font/colour change from the option bar. The field frame
-    /// grows to the new line height so larger text is not clipped.
+    /// The field frame for `text` and `font`, with a zero origin. The width has
+    /// a 40 pt minimum plus 10 pt padding; the height always fits the line.
+    static func fieldFrame(text: String, font: NSFont) -> CGRect {
+        let measured = (text.isEmpty ? " " : text as NSString)
+            .size(withAttributes: [.font: font])
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        return CGRect(
+            x: 0,
+            y: 0,
+            width: max(ceil(measured.width), 40) + 10,
+            height: max(lineHeight, ceil(measured.height)) + 4
+        )
+    }
+
+    /// Applies a live font/colour change from the option bar. The frame is
+    /// recomputed from the current text and font, so shrinking removes the
+    /// larger size instead of retaining it.
     func update(font: NSFont, color: NSColor? = nil) {
         guard let field else { return }
         field.font = font
@@ -26,13 +41,8 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
             }
         }
 
-        let measured = (field.stringValue.isEmpty ? " " : field.stringValue as NSString)
-            .size(withAttributes: [.font: font])
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        var frame = field.frame
-        frame.size.width = max(frame.width, ceil(measured.width) + 10)
-        frame.size.height = max(lineHeight, ceil(measured.height)) + 4
-        field.frame = frame
+        let frame = Self.fieldFrame(text: field.stringValue, font: font)
+        field.frame = CGRect(origin: field.frame.origin, size: frame.size)
     }
 
     /// Opens the field with its top-left at `point` in `view`'s coordinates.
@@ -47,13 +57,12 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
     ) {
         cancelPending()
 
-        let measured = (text.isEmpty ? " " : text as NSString).size(withAttributes: [.font: font])
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let size = Self.fieldFrame(text: text, font: font).size
         let frame = CGRect(
             x: point.x - 2,
             y: point.y - 1,
-            width: max(ceil(measured.width), 40) + 10,
-            height: max(lineHeight, ceil(measured.height)) + 4
+            width: size.width,
+            height: size.height
         )
         let field = NSTextField(frame: frame)
         field.stringValue = text
