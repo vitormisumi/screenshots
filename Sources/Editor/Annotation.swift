@@ -1,7 +1,7 @@
 import AppKit
 
-/// Every annotation tool in the spec. Task 4 renders the first five; Task 5
-/// fills in text, counter, ruler, blur, erase, spotlight and zoom.
+/// Every annotation tool in the spec. Magnifier is a live loupe and never an
+/// annotation.
 enum AnnotationKind: String, CaseIterable, Sendable {
     case arrow
     case line
@@ -17,29 +17,44 @@ enum AnnotationKind: String, CaseIterable, Sendable {
     case magnifier
 }
 
-/// Shape used by the spotlight tool (Task 5).
-enum SpotlightShape: String, Sendable {
+/// Shape used by the spotlight tool.
+enum SpotlightShape: String, CaseIterable, Sendable {
     case ellipse
     case rectangle
 }
 
-/// The five tools available in the Task 4 editor.
+/// All editor tools, in toolbar order.
 enum EditorTool: String, CaseIterable, Identifiable, Sendable {
     case pointer
     case arrow
     case line
     case rectangle
     case highlighter
+    case text
+    case counter
+    case ruler
+    case blur
+    case erase
+    case spotlight
+    case zoom
+    case magnifier
 
     var id: String { rawValue }
 
     var annotationKind: AnnotationKind? {
         switch self {
-        case .pointer: return nil
+        case .pointer, .magnifier: return nil
         case .arrow: return .arrow
         case .line: return .line
         case .rectangle: return .rectangle
         case .highlighter: return .highlighter
+        case .text: return .text
+        case .counter: return .counter
+        case .ruler: return .ruler
+        case .blur: return .blur
+        case .erase: return .erase
+        case .spotlight: return .spotlight
+        case .zoom: return .zoom
         }
     }
 
@@ -50,6 +65,14 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
         case .line: return "Line"
         case .rectangle: return "Rectangle"
         case .highlighter: return "Highlighter"
+        case .text: return "Text"
+        case .counter: return "Counter"
+        case .ruler: return "Ruler"
+        case .blur: return "Blur"
+        case .erase: return "Erase"
+        case .spotlight: return "Spotlight"
+        case .zoom: return "Zoom"
+        case .magnifier: return "Magnifier"
         }
     }
 
@@ -60,6 +83,14 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
         case .line: return "line.diagonal"
         case .rectangle: return "rectangle"
         case .highlighter: return "highlighter"
+        case .text: return "textformat"
+        case .counter: return "number.circle"
+        case .ruler: return "ruler"
+        case .blur: return "circle.dotted"
+        case .erase: return "eraser"
+        case .spotlight: return "flashlight.off.fill"
+        case .zoom: return "plus.magnifyingglass"
+        case .magnifier: return "magnifyingglass"
         }
     }
 }
@@ -109,11 +140,18 @@ struct Annotation: Identifiable, Equatable {
 
     // MARK: - Geometry
 
+    static let counterDiameter: CGFloat = 30
+    static let counterFontSize: CGFloat = 16
+
     /// The annotation's untrimmed bounds in image pixels.
     var bounds: CGRect {
         switch kind {
         case .highlighter:
             return Self.polylineBounds(points, padding: lineWidth / 2)
+        case .text:
+            return textBounds
+        case .counter:
+            return counterBounds
         case .line, .arrow, .ruler:
             guard points.count >= 2 else { return .zero }
             return Self.rect(from: points[0], to: points[1])
@@ -141,13 +179,19 @@ struct Annotation: Identifiable, Equatable {
                 }
             }
             return false
+        case .text:
+            return textBounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        case .counter:
+            guard let center = points.first else { return false }
+            return hypot(point.x - center.x, point.y - center.y)
+                <= Self.counterDiameter / 2 + tolerance
         default:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         }
     }
 
-    /// Resize handles: 8 for rectangle-like tools, 2 endpoints for lines and
-    /// arrows, none for freehand and future tools.
+    /// Resize handles: 8 for rectangle-like tools, 2 endpoints for lines,
+    /// arrows and rulers, none for text, counters or the magnifier.
     var handlePoints: [CGPoint] {
         switch kind {
         case .line, .arrow, .ruler:
@@ -212,6 +256,65 @@ struct Annotation: Identifiable, Equatable {
         default:
             return self
         }
+    }
+
+    // MARK: - Tool-specific geometry
+
+    var textFont: NSFont {
+        NSFont.systemFont(ofSize: fontSize)
+    }
+
+    /// Measured single-line text size; empty text still has a line height so the
+    /// inline editor has a usable frame.
+    var textMeasurement: CGSize {
+        let font = textFont
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        guard !text.isEmpty else {
+            return CGSize(width: 0, height: lineHeight)
+        }
+        let measured = (text as NSString).size(withAttributes: [.font: font])
+        return CGSize(width: ceil(measured.width), height: max(ceil(measured.height), lineHeight))
+    }
+
+    var textBounds: CGRect {
+        let origin = points.first ?? .zero
+        let measurement = textMeasurement
+        return CGRect(
+            origin: origin,
+            size: CGSize(width: max(measurement.width, 1), height: measurement.height)
+        )
+    }
+
+    var counterBounds: CGRect {
+        let center = points.first ?? .zero
+        let radius = Self.counterDiameter / 2
+        return CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: Self.counterDiameter,
+            height: Self.counterDiameter
+        )
+    }
+
+    var rulerLength: CGFloat {
+        guard points.count >= 2 else { return 0 }
+        return hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+    }
+
+    var rulerLabel: String {
+        "\(Int(rulerLength.rounded())) px"
+    }
+
+    /// The inscribed circle used by the zoom lens.
+    var zoomCircleRect: CGRect {
+        let rect = bounds
+        let diameter = min(rect.width, rect.height)
+        return CGRect(
+            x: rect.midX - diameter / 2,
+            y: rect.midY - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
     }
 
     // MARK: - Drawing constraints

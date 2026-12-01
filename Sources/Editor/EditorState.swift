@@ -53,6 +53,15 @@ final class EditorState {
         }
     }
 
+    /// Task 5 option values. New annotations clamp them to the ranges in spec
+    /// §4, so the model stays valid even if a control misbehaves.
+    var textSize: CGFloat = 24
+    var blurRadius: CGFloat = 12
+    var zoomFactor: CGFloat = 2
+    var spotlightShape: SpotlightShape = .ellipse
+
+    @ObservationIgnored private var counterSerial = 0
+
     @ObservationIgnored private var undoStack: [[Annotation]] = []
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
@@ -105,6 +114,53 @@ final class EditorState {
                 lineWidth: width,
                 opacity: Self.highlighterOpacity
             )
+        case .text:
+            return Annotation(
+                kind: .text,
+                points: [point],
+                color: color,
+                fontSize: min(max(textSize, 12), 72)
+            )
+        case .counter:
+            return Annotation(
+                kind: .counter,
+                points: [point],
+                color: color,
+                fontSize: Annotation.counterFontSize,
+                number: nextCounterNumber()
+            )
+        case .ruler:
+            return Annotation(
+                kind: .ruler,
+                points: [point, point],
+                color: color,
+                lineWidth: width
+            )
+        case .blur:
+            return Annotation(
+                kind: .blur,
+                points: [point, point],
+                blurRadius: min(max(blurRadius, 4), 40)
+            )
+        case .erase:
+            return Annotation(
+                kind: .erase,
+                points: [point, point],
+                color: color
+            )
+        case .spotlight:
+            return Annotation(
+                kind: .spotlight,
+                points: [point, point],
+                spotlightShape: spotlightShape
+            )
+        case .zoom:
+            return Annotation(
+                kind: .zoom,
+                points: [point, point],
+                color: color,
+                zoomFactor: min(max(zoomFactor, 1.5), 4)
+            )
         default:
             return Annotation(
                 kind: kind,
@@ -113,6 +169,31 @@ final class EditorState {
                 lineWidth: width
             )
         }
+    }
+
+    /// Commits inline text. Empty or whitespace-only text removes the
+    /// annotation. Returns whether text was kept.
+    @discardableResult
+    func commitText(id: UUID, text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            remove(id: id)
+            return false
+        }
+        guard let index = annotations.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        annotations[index].text = trimmed
+        return true
+    }
+
+    private func nextCounterNumber() -> Int {
+        let existing = annotations
+            .filter { $0.kind == .counter }
+            .map(\.number)
+            .max() ?? 0
+        counterSerial = max(counterSerial, existing) + 1
+        return counterSerial
     }
 
     func add(_ annotation: Annotation) {
@@ -306,6 +387,8 @@ final class EditorState {
             if !hasCustomWidth {
                 width = 18
             }
+        case .text, .counter, .ruler, .blur, .erase, .spotlight, .zoom, .magnifier:
+            break
         }
     }
 }

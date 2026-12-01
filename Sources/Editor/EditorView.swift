@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The editor chrome: a top tool pill above the AppKit canvas.
+/// The editor chrome: a tool pill above a per-tool option bar, both floating
+/// over the AppKit canvas.
 struct EditorView: View {
     @Bindable var state: EditorState
 
@@ -9,6 +10,8 @@ struct EditorView: View {
         VStack(spacing: 0) {
             toolPill
                 .padding(.top, 12)
+                .padding(.bottom, 6)
+            optionBar
                 .padding(.bottom, 8)
             CanvasRepresentable(state: state)
         }
@@ -33,18 +36,6 @@ struct EditorView: View {
                 .buttonStyle(.plain)
                 .help(tool.displayName)
             }
-
-            Divider()
-                .frame(height: 18)
-
-            ColorPicker("", selection: colorBinding, supportsOpacity: false)
-                .labelsHidden()
-                .frame(width: 28)
-                .help("Colour")
-
-            Slider(value: widthBinding, in: 1...40)
-                .frame(width: 90)
-                .help("Stroke width")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -54,6 +45,102 @@ struct EditorView: View {
                 .strokeBorder(Color.primary.opacity(0.08))
         )
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+    }
+
+    private var optionBar: some View {
+        HStack(spacing: 10) {
+            ColorPicker("", selection: colorBinding, supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: 28)
+                .help("Colour")
+
+            Slider(value: widthBinding, in: 1...40)
+                .frame(width: 90)
+                .help("Stroke width")
+
+            if hasToolOptions {
+                Divider()
+                    .frame(height: 18)
+                toolOptions
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.primary.opacity(0.08))
+        )
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+    }
+
+    private var hasToolOptions: Bool {
+        switch state.tool {
+        case .text, .blur, .zoom, .spotlight: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder
+    private var toolOptions: some View {
+        switch state.tool {
+        case .text:
+            optionSlider(
+                symbol: "textformat.size",
+                value: textSizeBinding,
+                range: 12...72,
+                label: "\(Int(state.textSize))",
+                help: "Text size"
+            )
+        case .blur:
+            optionSlider(
+                symbol: "circle.dotted",
+                value: blurBinding,
+                range: 4...40,
+                label: "\(Int(state.blurRadius))",
+                help: "Blur radius"
+            )
+        case .zoom:
+            optionSlider(
+                symbol: "plus.magnifyingglass",
+                value: zoomBinding,
+                range: 1.5...4.0,
+                label: String(format: "%.1f×", state.zoomFactor),
+                help: "Zoom factor"
+            )
+        case .spotlight:
+            Picker("", selection: shapeBinding) {
+                Text("Ellipse").tag(SpotlightShape.ellipse)
+                Text("Rect").tag(SpotlightShape.rectangle)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 128)
+            .help("Spotlight shape")
+        default:
+            EmptyView()
+        }
+    }
+
+    private func optionSlider(
+        symbol: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        label: String,
+        help: String
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            Slider(value: value, in: range)
+                .frame(width: 96)
+            Text(label)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .help(help)
     }
 
     private var colorBinding: Binding<Color> {
@@ -67,6 +154,34 @@ struct EditorView: View {
         Binding(
             get: { Double(state.width) },
             set: { state.width = CGFloat($0) }
+        )
+    }
+
+    private var textSizeBinding: Binding<Double> {
+        Binding(
+            get: { Double(state.textSize) },
+            set: { state.textSize = CGFloat($0) }
+        )
+    }
+
+    private var blurBinding: Binding<Double> {
+        Binding(
+            get: { Double(state.blurRadius) },
+            set: { state.blurRadius = CGFloat($0) }
+        )
+    }
+
+    private var zoomBinding: Binding<Double> {
+        Binding(
+            get: { Double(state.zoomFactor) },
+            set: { state.zoomFactor = CGFloat($0) }
+        )
+    }
+
+    private var shapeBinding: Binding<SpotlightShape> {
+        Binding(
+            get: { state.spotlightShape },
+            set: { state.spotlightShape = $0 }
         )
     }
 }

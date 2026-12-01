@@ -37,6 +37,14 @@ enum NudgeAcceleration {
     }
 }
 
+/// Live magnifier state: the cursor in image pixels, the base image it samples
+/// and whether the loupe should be drawn. Never part of the annotation list.
+struct MagnifierState {
+    var cursor: CGPoint?
+    var image: CGImage
+    var isActive = false
+}
+
 /// The editor canvas: checkerboard, fitted image, live annotations, selection
 /// outline and handles. A flipped view, so view y increases downwards like the
 /// image-pixel annotation space.
@@ -60,9 +68,15 @@ final class CanvasView: NSView {
     private var nudgeBurst = NudgeBurst()
     private var trackingArea: NSTrackingArea?
     private var keyMonitor: Any?
+    private let textOverlay = TextEditingOverlay()
+    private var editingTextID: UUID?
+    private var editingTextIsNew = false
+    private var editingTextOriginal = ""
+    private var magnifier: MagnifierState
 
     init(state: EditorState) {
         self.state = state
+        self.magnifier = MagnifierState(image: state.image)
         super.init(frame: .zero)
         state.onAnnotationsChanged = { [weak self] in
             guard let self else { return }
@@ -81,6 +95,8 @@ final class CanvasView: NSView {
     override var isOpaque: Bool { false }
 
     func refresh() {
+        // Switching tools hides the loupe without waiting for the mouse to move.
+        magnifier.isActive = state.tool == .magnifier
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
     }
@@ -112,7 +128,7 @@ final class CanvasView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -197,6 +213,19 @@ final class CanvasView: NSView {
             backingScale: window?.backingScaleFactor ?? 1
         )
 
+        if magnifier.isActive,
+           let point = magnifier.cursor,
+           point.x >= 0, point.y >= 0,
+           point.x <= layout.imageSize.width,
+           point.y <= layout.imageSize.height {
+            AnnotationRenderer.drawMagnifier(
+                at: point,
+                image: magnifier.image,
+                radius: 56 / max(layout.scale, 0.0001),
+                in: context
+            )
+        }
+
         context.restoreGState()
     }
 
@@ -262,12 +291,33 @@ final class CanvasView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         finishNudgeBurst()
+        // A click outside an open inline editor commits it first; that click
+        // must not also create or select something new.
+        let wasEditingText = textOverlay.isEditing
         window?.makeFirstResponder(self)
+        if wasEditingText {
+            needsDisplay = true
+            return
+        }
+
+        let point = clampedImagePoint(for: event)
         switch state.tool {
         case .pointer:
+            if event.clickCount == 2, let text = textAnnotation(at: imagePoint(for: event)) {
+                beginTextEditing(text)
+                return
+            }
             pointerDown(at: imagePoint(for: event))
+        case .text:
+            addTextAnnotation(at: point)
+            return
+        case .counter:
+            addCounterAnnotation(at: point)
+            return
+        case .magnifier:
+            break
         default:
-            beginDrawing(at: clampedImagePoint(for: event))
+            beginDrawing(at: point)
         }
         needsDisplay = true
     }
@@ -309,8 +359,19 @@ final class CanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if state.tool != .pointer {
+        magnifier.cursor = imagePoint(for: event)
+        if state.tool == .magnifier {
+            magnifier.isActive = true
             NSCursor.crosshair.set()
+            needsDisplay = true
+            return
+        }
+        if state.tool != .pointer {
+            if state.tool == .text {
+                NSCursor.iBeam.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
             return
         }
         guard let selected = state.selectedAnnotation else {
@@ -322,6 +383,13 @@ final class CanvasView: NSView {
             Self.cursor(forHandle: index).set()
         } else {
             NSCursor.arrow.set()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        magnifier.cursor = nil
+        if magnifier.isActive {
+            needsDisplay = true
         }
     }
 
@@ -387,7 +455,7 @@ final class CanvasView: NSView {
                     ? Annotation.squared(point, from: dragOrigin)
                     : Annotation.snapped(point, from: dragOrigin)
             }
-            if option, annotation.kind == .rectangle {
+            if option, annotation.kind == .rectangle || annotation.kind == .spotlight {
                 updated.points = [Annotation.centeredPoint(for: end, around: dragOrigin), end]
             } else {
                 updated.points = [dragOrigin, end]
@@ -410,6 +478,84 @@ final class CanvasView: NSView {
         } else if bounds.width < 1 && bounds.height < 1 {
             state.remove(id: id)
         }
+    }
+
+    // MARK: - Text and counter
+
+    private func textAnnotation(at point: CGPoint) -> Annotation? {
+        state.annotations.reversed().first {
+            $0.kind == .text && $0.hitTest(point, tolerance: hitTolerance)
+        }
+    }
+
+    private func addTextAnnotation(at point: CGPoint) {
+        let annotation = state.makeAnnotation(kind: .text, at: point)
+        state.beginGesture()
+        state.add(annotation)
+        editingTextID = annotation.id
+        editingTextIsNew = true
+        editingTextOriginal = ""
+        presentTextEditor(for: annotation)
+    }
+
+    /// Re-opens inline editing for an existing text annotation (double-click).
+    private func beginTextEditing(_ annotation: Annotation) {
+        state.beginGesture()
+        state.selectedAnnotationID = annotation.id
+        editingTextID = annotation.id
+        editingTextIsNew = false
+        editingTextOriginal = annotation.text
+        presentTextEditor(for: annotation)
+    }
+
+    private func presentTextEditor(for annotation: Annotation) {
+        let layout = layout
+        let scale = max(layout.scale, 0.0001)
+        let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
+        let origin = annotation.points.first ?? .zero
+        let point = CGPoint(
+            x: layout.origin.x + origin.x * scale,
+            y: layout.origin.y + origin.y * scale
+        )
+        textOverlay.begin(
+            at: point,
+            in: self,
+            text: annotation.text,
+            font: font,
+            color: annotation.color,
+            onCommit: { [weak self] text in
+                self?.finishTextEditing(commit: text)
+            },
+            onCancel: { [weak self] in
+                self?.finishTextEditing(commit: nil)
+            }
+        )
+        needsDisplay = true
+    }
+
+    /// One undo step per commit. Cancelling a new, empty annotation removes it;
+    /// cancelling an existing one restores its original text.
+    private func finishTextEditing(commit text: String?) {
+        guard let id = editingTextID else { return }
+        editingTextID = nil
+        if let text {
+            state.commitText(id: id, text: text)
+        } else if editingTextIsNew {
+            state.remove(id: id)
+        } else if let index = state.annotations.firstIndex(where: { $0.id == id }) {
+            state.annotations[index].text = editingTextOriginal
+        }
+        state.endGesture()
+        editingTextOriginal = ""
+        needsDisplay = true
+    }
+
+    private func addCounterAnnotation(at point: CGPoint) {
+        let annotation = state.makeAnnotation(kind: .counter, at: point)
+        state.beginGesture()
+        state.add(annotation)
+        state.endGesture()
+        needsDisplay = true
     }
 
     // MARK: - Keyboard
@@ -481,8 +627,17 @@ final class CanvasView: NSView {
         case "l": state.tool = .line
         case "r": state.tool = .rectangle
         case "h": state.tool = .highlighter
+        case "t": state.tool = .text
+        case "n": state.tool = .counter
+        case "m": state.tool = .ruler
+        case "b": state.tool = .blur
+        case "e": state.tool = .erase
+        case "s": state.tool = .spotlight
+        case "z": state.tool = .zoom
+        case "g": state.tool = .magnifier
         default: return false
         }
+        magnifier.isActive = state.tool == .magnifier
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
         return true
@@ -558,7 +713,13 @@ final class CanvasView: NSView {
     // MARK: - Cursors
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: state.tool == .pointer ? .arrow : .crosshair)
+        let cursor: NSCursor
+        switch state.tool {
+        case .pointer: cursor = .arrow
+        case .text: cursor = .iBeam
+        default: cursor = .crosshair
+        }
+        addCursorRect(bounds, cursor: cursor)
     }
 
     private static func cursor(forHandle index: Int) -> NSCursor {

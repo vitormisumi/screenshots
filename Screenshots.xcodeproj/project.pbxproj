@@ -28,6 +28,7 @@
 		9ABEAD0702A2E02EDFFEEF6D /* ScreenGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE8F692487E6ED31436365E /* ScreenGeometryTests.swift */; };
 		9BE1A15899A9A535207A3CB9 /* WindowComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 662DA81A008F7F3E5B82BAFB /* WindowComposerTests.swift */; };
 		A5724ECB90B0B67D3A0863FE /* Annotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2FC9288874BBBA9ED5DCBCC /* Annotation.swift */; };
+		CB1E3465BCD6DDFF615B6DF2 /* TextEditingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D0BA6746732643771DC57F /* TextEditingOverlay.swift */; };
 		CEE32D0C63DBBD9583DC16BE /* AnnotationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31A4365133E1AD75716E4095 /* AnnotationTests.swift */; };
 		D0333F34CE5197DD3B408854 /* ScreenCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7390D5A59B8A1C8646343A1A /* ScreenCaptureService.swift */; };
 		D7FDCAB397DD26041AF76CEA /* WindowSelectionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D8AA1140ACEC61AAF87A879 /* WindowSelectionController.swift */; };
@@ -72,6 +73,7 @@
 		9A5ECA468F765B05DE4A31E4 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
 		AFB7605B3A6DE03D721E3D52 /* HUDPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDPanel.swift; sourceTree = "<group>"; };
 		C2FC9288874BBBA9ED5DCBCC /* Annotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Annotation.swift; sourceTree = "<group>"; };
+		D8D0BA6746732643771DC57F /* TextEditingOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextEditingOverlay.swift; sourceTree = "<group>"; };
 		DE18DDB11AEB3F0AB9065CBB /* ScreenshotsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ScreenshotsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE8B0AA25A9834FE0C1773CD /* Screenshots.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Screenshots.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E07E8FE06B79E23E657C0E73 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				23BBFC708D500974269C869B /* EditorState.swift */,
 				658DBCC057BBD66F4F4324D5 /* EditorView.swift */,
 				3F8453F96A7F7FBE3295558F /* EditorWindowController.swift */,
+				D8D0BA6746732643771DC57F /* TextEditingOverlay.swift */,
 			);
 			path = Editor;
 			sourceTree = "<group>";
@@ -310,6 +313,7 @@
 				301C7C709491C63A42482FDF /* ScreenGeometry.swift in Sources */,
 				44A211692BD51F8F34717DFD /* SettingsStore.swift in Sources */,
 				FC8C829A11462A3145051856 /* StatusItemController.swift in Sources */,
+				CB1E3465BCD6DDFF615B6DF2 /* TextEditingOverlay.swift in Sources */,
 				0F105F9FC4A3F142C52AC67C /* WindowComposer.swift in Sources */,
 				D7FDCAB397DD26041AF76CEA /* WindowSelectionController.swift in Sources */,
 				4F841F21FA501B71307526C3 /* main.swift in Sources */,

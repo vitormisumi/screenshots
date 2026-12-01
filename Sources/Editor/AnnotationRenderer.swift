@@ -1,19 +1,62 @@
 import AppKit
+import CoreImage
+import CoreText
 
 /// Draws annotations in image-pixel space with a top-left origin and y down.
 /// The live canvas and the flattened export use this same renderer.
+///
+/// Z-order: annotations draw in array order. Blur, erase, spotlight and zoom
+/// read the base image only; they affect whatever was drawn beneath them and
+/// are themselves covered by later annotations.
 enum AnnotationRenderer {
+    private static let ciContext = CIContext()
+    private static let blurCache = NSCache<NSString, CGImage>()
+
     /// - Parameters:
     ///   - annotations: drawn in array order, so later annotations sit on top.
     ///   - context: user space is expected to be the image pixel grid, y down.
-    ///   - image:  the base image, kept for Task 5's blur/zoom tools.
+    ///   - image: the base image used by blur and zoom.
     static func draw(_ annotations: [Annotation], in context: CGContext, image: CGImage) {
+        let imageSize = CGSize(width: image.width, height: image.height)
         for annotation in annotations {
-            draw(annotation, in: context)
+            draw(annotation, in: context, image: image, imageSize: imageSize)
         }
     }
 
-    static func draw(_ annotation: Annotation, in context: CGContext) {
+    /// Draws the live magnifier loupe. Never use this for export.
+    static func drawMagnifier(at point: CGPoint, image: CGImage, radius: CGFloat, in context: CGContext) {
+        guard radius > 0 else { return }
+        let circle = CGRect(
+            x: point.x - radius,
+            y: point.y - radius,
+            width: radius * 2,
+            height: radius * 2
+        )
+        let imageSize = CGSize(width: image.width, height: image.height)
+
+        context.saveGState()
+        context.addEllipse(in: circle)
+        context.clip()
+        drawImageUpright(
+            image,
+            in: zoomDestinationRect(imageSize: imageSize, lensCenter: point, factor: 2),
+            in: context
+        )
+        context.restoreGState()
+
+        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        context.setLineWidth(1)
+        context.strokeEllipse(in: circle)
+    }
+
+    // MARK: - Shapes
+
+    private static func draw(
+        _ annotation: Annotation,
+        in context: CGContext,
+        image: CGImage,
+        imageSize: CGSize
+    ) {
         switch annotation.kind {
         case .line:
             drawStroke(annotation, arrow: false, in: context)
@@ -23,12 +66,24 @@ enum AnnotationRenderer {
             drawRectangle(annotation, in: context)
         case .highlighter:
             drawHighlighter(annotation, in: context)
-        default:
+        case .text:
+            drawText(annotation, in: context)
+        case .counter:
+            drawCounter(annotation, in: context)
+        case .ruler:
+            drawRuler(annotation, in: context)
+        case .blur:
+            drawBlur(annotation, image: image, in: context)
+        case .erase:
+            drawErase(annotation, imageSize: imageSize, in: context)
+        case .spotlight:
+            drawSpotlight(annotation, imageSize: imageSize, in: context)
+        case .zoom:
+            drawZoom(annotation, image: image, in: context)
+        case .magnifier:
             break
         }
     }
-
-    // MARK: - Shapes
 
     private static func drawStroke(_ annotation: Annotation, arrow: Bool, in context: CGContext) {
         guard annotation.points.count >= 2 else { return }
@@ -124,6 +179,259 @@ enum AnnotationRenderer {
             context.addLine(to: point)
         }
         context.strokePath()
+    }
+
+    private static func drawText(_ annotation: Annotation, in context: CGContext) {
+        guard !annotation.text.isEmpty else { return }
+        drawTextImage(
+            annotation.text,
+            font: annotation.textFont,
+            color: annotation.color,
+            at: annotation.points.first ?? .zero,
+            in: context
+        )
+    }
+
+    private static func drawCounter(_ annotation: Annotation, in context: CGContext) {
+        let rect = annotation.counterBounds
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        context.setFillColor((annotation.color.usingColorSpace(.sRGB) ?? annotation.color).cgColor)
+        context.fillEllipse(in: rect)
+
+        let font = NSFont.systemFont(ofSize: Annotation.counterFontSize, weight: .semibold)
+        guard let numeral = textImage("\(annotation.number)", font: font, color: .white) else { return }
+        let numeralSize = CGSize(width: numeral.width, height: numeral.height)
+        drawImageUpright(
+            numeral,
+            in: CGRect(
+                x: rect.midX - numeralSize.width / 2,
+                y: rect.midY - numeralSize.height / 2,
+                width: numeralSize.width,
+                height: numeralSize.height
+            ),
+            in: context
+        )
+    }
+
+    private static func drawRuler(_ annotation: Annotation, in context: CGContext) {
+        guard annotation.points.count >= 2 else { return }
+        let start = annotation.points[0]
+        let end = annotation.points[1]
+
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        apply(annotation, to: context)
+        context.setLineCap(.round)
+
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        context.beginPath()
+        context.move(to: start)
+        context.addLine(to: end)
+        context.strokePath()
+
+        if length > 0 {
+            let ux = dx / length
+            let uy = dy / length
+            let tickHalf: CGFloat = 6
+            let perpendicular = CGPoint(x: -uy, y: ux)
+            context.setLineWidth(max(1, annotation.lineWidth / 2))
+            for endpoint in [start, end] {
+                context.beginPath()
+                context.move(to: CGPoint(
+                    x: endpoint.x + perpendicular.x * tickHalf,
+                    y: endpoint.y + perpendicular.y * tickHalf
+                ))
+                context.addLine(to: CGPoint(
+                    x: endpoint.x - perpendicular.x * tickHalf,
+                    y: endpoint.y - perpendicular.y * tickHalf
+                ))
+                context.strokePath()
+            }
+        }
+
+        let font = NSFont.monospacedDigitSystemFont(
+            ofSize: max(12, annotation.lineWidth * 2),
+            weight: .medium
+        )
+        guard let label = textImage(annotation.rulerLabel, font: font, color: annotation.color) else { return }
+        let labelSize = CGSize(width: label.width, height: label.height)
+        let midpoint = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+        let labelOrigin = CGPoint(
+            x: midpoint.x - labelSize.width / 2,
+            y: midpoint.y - labelSize.height - annotation.lineWidth / 2 - 6
+        )
+        drawImageUpright(
+            label,
+            in: CGRect(origin: labelOrigin, size: labelSize),
+            in: context
+        )
+    }
+
+    private static func drawBlur(_ annotation: Annotation, image: CGImage, in context: CGContext) {
+        guard let (blurred, rect) = blurredImage(for: annotation, image: image) else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        drawImageUpright(blurred, in: rect, in: context)
+    }
+
+    private static func drawErase(_ annotation: Annotation, imageSize: CGSize, in context: CGContext) {
+        let imageRect = CGRect(origin: .zero, size: imageSize)
+        let fill = annotation.bounds.intersection(imageRect)
+        guard fill.width >= 1, fill.height >= 1 else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setFillColor((annotation.color.usingColorSpace(.sRGB) ?? annotation.color).cgColor)
+        context.fill(fill)
+    }
+
+    private static func drawSpotlight(_ annotation: Annotation, imageSize: CGSize, in context: CGContext) {
+        let imageRect = CGRect(origin: .zero, size: imageSize)
+        let hole = annotation.bounds.intersection(imageRect)
+        guard hole.width >= 1, hole.height >= 1 else { return }
+
+        let path = CGMutablePath()
+        path.addRect(imageRect)
+        if annotation.spotlightShape == .ellipse {
+            path.addEllipse(in: hole)
+        } else {
+            path.addRect(hole)
+        }
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.addPath(path)
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.6))
+        context.fillPath(using: .evenOdd)
+    }
+
+    private static func drawZoom(_ annotation: Annotation, image: CGImage, in context: CGContext) {
+        let circle = annotation.zoomCircleRect
+        guard circle.width >= 1, circle.height >= 1 else { return }
+        let center = CGPoint(x: circle.midX, y: circle.midY)
+        let imageSize = CGSize(width: image.width, height: image.height)
+        let destination = zoomDestinationRect(
+            imageSize: imageSize,
+            lensCenter: center,
+            factor: max(annotation.zoomFactor, 0.1)
+        )
+
+        context.saveGState()
+        context.addEllipse(in: circle)
+        context.clip()
+        drawImageUpright(image, in: destination, in: context)
+        context.restoreGState()
+
+        let border = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
+        context.setStrokeColor(border.cgColor)
+        context.setLineWidth(3)
+        context.strokeEllipse(in: circle)
+    }
+
+    // MARK: - Helpers
+
+    /// Destination rect for magnifying the base image around `lensCenter`.
+    static func zoomDestinationRect(imageSize: CGSize, lensCenter: CGPoint, factor: CGFloat) -> CGRect {
+        CGRect(
+            x: lensCenter.x - lensCenter.x * factor,
+            y: lensCenter.y - lensCenter.y * factor,
+            width: imageSize.width * factor,
+            height: imageSize.height * factor
+        )
+    }
+
+    /// Draws a CGImage upright in a y-down context.
+    private static func drawImageUpright(_ image: CGImage, in rect: CGRect, in context: CGContext) {
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+        context.restoreGState()
+    }
+
+    /// Renders text into an upright bitmap, then draws it as an image so the
+    /// y-down annotation space never flips the glyphs.
+    private static func textImage(_ string: String, font: NSFont, color: NSColor) -> CGImage? {
+        guard !string.isEmpty else { return nil }
+        let attributed = NSAttributedString(
+            string: string,
+            attributes: [.font: font, .foregroundColor: color]
+        )
+        let line = CTLineCreateWithAttributedString(attributed)
+        let width = max(Int(ceil(CTLineGetTypographicBounds(line, nil, nil, nil))), 1)
+        let ascent = ceil(font.ascender)
+        let descent = ceil(-font.descender)
+        let leading = ceil(max(font.leading, 0))
+        let height = max(Int(ascent + descent + leading), 1)
+
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return nil
+        }
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: 0, y: descent)
+        CTLineDraw(line, context)
+        return context.makeImage()
+    }
+
+    private static func drawTextImage(
+        _ string: String,
+        font: NSFont,
+        color: NSColor,
+        at origin: CGPoint,
+        in context: CGContext
+    ) {
+        guard let image = textImage(string, font: font, color: color) else { return }
+        drawImageUpright(
+            image,
+            in: CGRect(
+                origin: origin,
+                size: CGSize(width: image.width, height: image.height)
+            ),
+            in: context
+        )
+    }
+
+    private static func blurredImage(
+        for annotation: Annotation,
+        image: CGImage
+    ) -> (CGImage, CGRect)? {
+        let imageBounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let rect = annotation.bounds.intersection(imageBounds)
+        guard rect.width >= 1, rect.height >= 1 else { return nil }
+
+        let key = "\(annotation.id.uuidString)-\(annotation.blurRadius)-\(rect)-\(image.width)x\(image.height)" as NSString
+        if let cached = blurCache.object(forKey: key) {
+            return (cached, rect)
+        }
+
+        // Core Image uses a bottom-left origin; annotations are y down.
+        let crop = CGRect(
+            x: rect.minX,
+            y: CGFloat(image.height) - rect.maxY,
+            width: rect.width,
+            height: rect.height
+        )
+        let source = CIImage(cgImage: image).clampedToExtent().cropped(to: crop)
+        let blurred = source
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: annotation.blurRadius])
+            .cropped(to: crop)
+        guard let output = ciContext.createCGImage(blurred, from: crop) else { return nil }
+
+        blurCache.setObject(output, forKey: key)
+        return (output, rect)
     }
 
     private static func apply(_ annotation: Annotation, to context: CGContext) {
