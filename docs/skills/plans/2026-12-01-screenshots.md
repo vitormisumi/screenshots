@@ -127,9 +127,10 @@ this task triggers from the menu.
     display: SCDisplay; let scale: CGFloat }`
   - `ScreenCaptureService`: `func shareableContent() async throws ->
     SCShareableContent`, `func captureScreen() async throws -> CapturedFrame`,
-    `func capture(area: CGRect, in display: SCDisplay) async throws -> CGImage`,
-    `func capture(window: SCWindow) async throws -> CGImage` (both derive the
-    point→pixel scale from the content filter).
+    `func capture(area: CGRect, in display: SCDisplay) async throws -> CGImage`
+    (scale derived from the captured bitmap), `func capture(window: SCWindow)
+    async throws -> CGImage` (scale from the window filter's
+    `pointPixelScale`).
   - `ScreenGeometry`: `ScreenFrame` (display id + AppKit frame),
     `screenID(for:in:)`, `display(for point: CGPoint, in screens: [NSScreen],
     displays: [SCDisplay]) -> (SCDisplay, NSScreen)?`, `pixelRect(_ rect:
