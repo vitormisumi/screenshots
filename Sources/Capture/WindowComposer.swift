@@ -17,7 +17,9 @@ enum WindowComposer {
         scale: CGFloat,
         cornerRadius: CGFloat = 12
     ) -> CGImage {
-        let scale = max(scale, 1)
+        guard scale > 0 else {
+            return window
+        }
         let marginPoints: CGFloat = {
             switch mode {
             case .trim: return 0

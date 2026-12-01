@@ -59,7 +59,7 @@ final class WindowSelectionController {
         guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
             return []
         }
-        let displayBounds = CGRect(origin: .zero, size: screen.frame.size)
+        let displayBounds = CGRect(origin: .zero, size: display.frame.size)
         let ownProcessID = ProcessInfo.processInfo.processIdentifier
         let ownBundleID = Bundle.main.bundleIdentifier
 
@@ -68,6 +68,7 @@ final class WindowSelectionController {
                   window.windowLayer == 0,
                   window.frame.width >= 40,
                   window.frame.height >= 40,
+                  window.owningApplication != nil,
                   window.owningApplication?.processID != ownProcessID,
                   window.owningApplication?.bundleIdentifier != ownBundleID else {
                 return nil

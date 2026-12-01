@@ -37,12 +37,13 @@ final class CaptureCoordinator {
 
             let selection = AreaSelectionController()
             self.areaSelection = selection
-            let area = await selection.select(on: screen)
+            let pixelScale = self.captureService.pointPixelScale(for: display, in: content)
+            let area = await selection.select(on: screen, pixelScale: pixelScale)
             self.areaSelection = nil
 
             guard let area else { return }
-            // Let the compositor draw one frame without the overlay.
-            await Task.yield()
+            // Give the window server a main-queue turn to remove the overlay.
+            await self.waitForDisplay()
 
             let image = try await self.captureService.capture(area: area, in: display)
             try await self.copy(image)
@@ -52,25 +53,27 @@ final class CaptureCoordinator {
     func beginWindow() {
         begin {
             let content = try await self.captureService.shareableContent()
-            guard let (_, screen) = self.targetDisplay(in: content) else {
+            guard let (display, screen) = self.targetDisplay(in: content) else {
                 throw ScreenCaptureError.noDisplayForPointer
             }
 
-            let frozen = try await self.captureService.captureScreen()
+            // Capture the exact display the overlay will cover, with the
+            // shareable content already in hand.
+            let frozen = try await self.captureService.capture(display: display, in: content)
             let selection = WindowSelectionController(frozenImage: frozen.image)
             self.windowSelection = selection
             let window = await selection.select(on: screen, content: content)
             self.windowSelection = nil
 
             guard let window else { return }
-            await Task.yield()
+            await self.waitForDisplay()
 
-            let image = try await self.captureService.capture(window: window)
+            let captured = try await self.captureService.capture(window: window)
             let composed = WindowComposer.compose(
-                window: image,
+                window: captured.image,
                 mode: self.settings.windowBackground,
                 color: self.settings.solidBackgroundColor,
-                scale: frozen.scale,
+                scale: captured.scale,
                 cornerRadius: window.windowLayer == 0 ? 12 : 0
             )
             try await self.copy(composed)
@@ -105,6 +108,16 @@ final class CaptureCoordinator {
             in: NSScreen.screens,
             displays: content.displays
         )
+    }
+
+    /// Hands the main queue one turn so the overlay is really off-screen before
+    /// the display is captured.
+    private func waitForDisplay() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                continuation.resume()
+            }
+        }
     }
 
     /// Temporary until Task 6: encode off the main actor and copy PNG + TIFF to

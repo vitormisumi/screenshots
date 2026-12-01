@@ -92,6 +92,59 @@ final class WindowComposerTests: XCTestCase {
         XCTAssertEqual(solid.height, windowHeight + 48 * 2)
     }
 
+    func testCornerRadiusScalesWithTheDisplay() throws {
+        // Trim has no margin, so (margin + 1, margin + 1) probes one pixel into
+        // the corner. 1x: a 12 px radius on a 100 × 60 window; 2x: a 24 px
+        // radius on the 200 × 120 captured window.
+        let small = try makeWindowImage()
+        let oneX = WindowComposer.compose(window: small, mode: .trim, color: .white, scale: 1)
+
+        let large = try makeWindowImage(width: 200, height: 120)
+        let twoX = WindowComposer.compose(window: large, mode: .trim, color: .white, scale: 2)
+
+        XCTAssertEqual(pixel(oneX, x: 0 + 1, y: 0 + 1).a, 0)
+        XCTAssertEqual(pixel(twoX, x: 0 + 1, y: 0 + 1).a, 0)
+
+        // Five pixels in: inside the 12 pt radius at 1x, outside the scaled
+        // 24 px radius at 2x. This pins the radius to points, times the scale.
+        XCTAssertEqual(pixel(oneX, x: 0 + 5, y: 0 + 5).a, 255)
+        XCTAssertEqual(pixel(twoX, x: 0 + 5, y: 0 + 5).a, 0)
+    }
+
+    func testShadowFallsBelowTheWindow() throws {
+        let input = try makeWindowImage()
+
+        let output = WindowComposer.compose(window: input, mode: .transparent, color: .white, scale: scale)
+        let margin = 64
+
+        let above = pixel(output, x: output.width / 2, y: margin / 2)
+        let below = pixel(output, x: output.width / 2, y: output.height - margin / 2)
+
+        XCTAssertEqual(above.a, 0)
+        XCTAssertGreaterThan(below.a, 0)
+        XCTAssertLessThan(below.a, 255)
+    }
+
+    func testWindowPixelsSurviveComposition() throws {
+        let input = try makeWindowImage()
+
+        let output = WindowComposer.compose(window: input, mode: .transparent, color: .white, scale: scale)
+        let centre = pixel(output, x: output.width / 2, y: output.height / 2)
+
+        XCTAssertEqual(centre.a, 255)
+        XCTAssertGreaterThanOrEqual(centre.r, 250)
+        XCTAssertLessThanOrEqual(centre.g, 5)
+        XCTAssertLessThanOrEqual(centre.b, 5)
+    }
+
+    func testInvalidScaleReturnsTheWindowUnchanged() throws {
+        let input = try makeWindowImage()
+
+        let output = WindowComposer.compose(window: input, mode: .transparent, color: .white, scale: 0)
+
+        XCTAssertTrue(output === input)
+    }
+
     // MARK: - Helpers
 
     private struct Pixel {
@@ -101,24 +154,28 @@ final class WindowComposerTests: XCTestCase {
         let a: Int
     }
 
-    private func makeWindowImage() throws -> CGImage {
+    private func makeWindowImage(
+        width: Int? = nil,
+        height: Int? = nil
+    ) throws -> CGImage {
+        let width = width ?? windowWidth
+        let height = height ?? windowHeight
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(
             data: nil,
-            width: windowWidth,
-            height: windowHeight,
+            width: width,
+            height: height,
             bitsPerComponent: 8,
             bytesPerRow: 0,
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return try XCTUnwrap(context.makeImage())
     }
 
-    /// Reads a pixel from a top-down RGBA buffer. The assertions use points that
-    /// are symmetric in y, so buffer row order does not matter.
+    /// Reads a pixel from a top-down RGBA buffer (row 0 is the top of the image).
     private func pixel(_ image: CGImage, x: Int, y: Int) -> Pixel {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!

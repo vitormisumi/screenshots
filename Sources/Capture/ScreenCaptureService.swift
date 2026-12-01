@@ -8,6 +8,18 @@ struct CapturedFrame {
     let scale: CGFloat
 }
 
+/// A display capture with the scale of the filter that produced it.
+struct CapturedDisplay {
+    let image: CGImage
+    let scale: CGFloat
+}
+
+/// A window capture with the window filter's true point-to-pixel scale.
+struct CapturedWindow {
+    let image: CGImage
+    let scale: CGFloat
+}
+
 enum ScreenCaptureError: LocalizedError {
     case noDisplayForPointer
     case emptyCapture
@@ -42,7 +54,7 @@ final class ScreenCaptureService {
             throw ScreenCaptureError.noDisplayForPointer
         }
 
-        let capture = try await captureDisplay(display, in: content)
+        let capture = try await capture(display: display, in: content)
         return CapturedFrame(
             image: capture.image,
             kind: .screen,
@@ -56,7 +68,7 @@ final class ScreenCaptureService {
     /// from the caller.
     func capture(area: CGRect, in display: SCDisplay) async throws -> CGImage {
         let content = try await shareableContent()
-        let capture = try await captureDisplay(display, in: content)
+        let capture = try await capture(display: display, in: content)
         let image = capture.image
 
         guard display.frame.width > 0, image.width > 0 else {
@@ -76,9 +88,9 @@ final class ScreenCaptureService {
         return ImageIO.sRGB(cropped)
     }
 
-    /// Captures a single window without its shadow, at the display's true pixel
-    /// scale.
-    func capture(window: SCWindow) async throws -> CGImage {
+    /// Captures a single window without its shadow, at the window filter's true
+    /// pixel scale.
+    func capture(window: SCWindow) async throws -> CapturedWindow {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let scale = CGFloat(filter.pointPixelScale)
 
@@ -94,15 +106,14 @@ final class ScreenCaptureService {
             contentFilter: filter,
             configuration: configuration
         )
-        return ImageIO.sRGB(image)
+        return CapturedWindow(image: ImageIO.sRGB(image), scale: scale)
     }
 
     // MARK: - Internals
 
-    private func captureDisplay(
-        _ display: SCDisplay,
-        in content: SCShareableContent
-    ) async throws -> (image: CGImage, scale: CGFloat) {
+    /// Captures a specific display with already-resolved shareable content, so
+    /// callers never have to resolve the display under the pointer twice.
+    func capture(display: SCDisplay, in content: SCShareableContent) async throws -> CapturedDisplay {
         let filter = contentFilter(for: display, in: content)
         // SCDisplay dimensions are points; the filter knows the display's true
         // pixel scale, which SCStreamConfiguration's pixel dimensions need.
@@ -112,7 +123,13 @@ final class ScreenCaptureService {
             contentFilter: filter,
             configuration: configuration
         )
-        return (ImageIO.sRGB(image), scale)
+        return CapturedDisplay(image: ImageIO.sRGB(image), scale: scale)
+    }
+
+    /// The display filter's point-to-pixel scale, matching what a capture of
+    /// this display uses.
+    func pointPixelScale(for display: SCDisplay, in content: SCShareableContent) -> CGFloat {
+        CGFloat(contentFilter(for: display, in: content).pointPixelScale)
     }
 
     private func contentFilter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
