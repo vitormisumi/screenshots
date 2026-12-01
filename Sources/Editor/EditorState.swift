@@ -255,6 +255,14 @@ final class EditorState {
         }
     }
 
+    /// Topmost counter under `point`, used to route drawing tools to selection
+    /// instead of drawing or placing on top of a pin.
+    func counterAnnotation(at point: CGPoint, tolerance: CGFloat) -> Annotation? {
+        annotations.reversed().first {
+            $0.kind == .counter && $0.hitTest(point, tolerance: tolerance)
+        }
+    }
+
     /// The next counter number, derived at creation time from the counters
     /// currently in `annotations`: one past the highest remaining number, or 1
     /// when none remain. Deleting or undoing a counter therefore makes its

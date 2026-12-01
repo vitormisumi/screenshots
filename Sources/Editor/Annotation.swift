@@ -85,7 +85,7 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
         case .rectangle: return "rectangle"
         case .highlighter: return "highlighter"
         case .text: return "textformat"
-        case .counter: return "number.circle"
+        case .counter: return "1.circle"
         case .ruler: return "ruler"
         case .blur: return "circle.dotted"
         case .erase: return "eraser"

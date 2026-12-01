@@ -908,6 +908,92 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(counter.hitTest(CGPoint(x: 52, y: -40), tolerance: 0), "empty corner")
     }
 
+    // MARK: - Counter selection chrome and hover routing
+
+    func testCounterAnchorMarkerIsCentredOnTheAnchorAndScalesWithTheCanvas() {
+        let anchor = CGPoint(x: 50, y: 60)
+
+        let atOne = CanvasView.counterAnchorMarkerRect(anchor: anchor, scale: 1)
+        XCTAssertEqual(atOne, CGRect(x: 45.5, y: 55.5, width: 9, height: 9))
+        XCTAssertEqual(atOne.midX, anchor.x)
+        XCTAssertEqual(atOne.midY, anchor.y)
+
+        let atTwo = CanvasView.counterAnchorMarkerRect(anchor: anchor, scale: 2)
+        XCTAssertEqual(atTwo, CGRect(x: 47.75, y: 57.75, width: 4.5, height: 4.5))
+        XCTAssertEqual(atTwo.midX, anchor.x, "the marker stays centred at any zoom")
+        XCTAssertEqual(atTwo.midY, anchor.y)
+    }
+
+    func testCountersSkipTheSelectionOutline() {
+        XCTAssertFalse(CanvasView.drawsSelectionOutline(for: .counter))
+        XCTAssertTrue(CanvasView.drawsSelectionOutline(for: .rectangle))
+        XCTAssertTrue(CanvasView.drawsSelectionOutline(for: .text))
+        XCTAssertTrue(CanvasView.drawsSelectionOutline(for: .line))
+    }
+
+    func testDrawingToolsHoverAndSelectCountersInsteadOfDrawing() {
+        for tool in EditorTool.allCases where tool != .text && tool != .pointer {
+            XCTAssertEqual(
+                CanvasView.hoverCursor(for: tool, overCounter: true),
+                .arrow,
+                "\(tool.rawValue) shows the arrow over a counter"
+            )
+            XCTAssertEqual(
+                CanvasView.hoverCursor(for: tool, overCounter: false),
+                .crosshair,
+                "\(tool.rawValue) keeps the crosshair elsewhere"
+            )
+            XCTAssertTrue(CanvasView.selectsCounterBeforeDrawing(tool: tool, counterHit: true))
+            XCTAssertFalse(
+                CanvasView.selectsCounterBeforeDrawing(tool: tool, counterHit: false),
+                "\(tool.rawValue) still draws when the press misses every counter"
+            )
+        }
+
+        XCTAssertEqual(CanvasView.hoverCursor(for: .text, overCounter: true), .iBeam)
+        XCTAssertEqual(CanvasView.hoverCursor(for: .text, overCounter: false), .iBeam)
+        XCTAssertFalse(CanvasView.selectsCounterBeforeDrawing(tool: .text, counterHit: true))
+
+        XCTAssertNil(CanvasView.hoverCursor(for: .pointer, overCounter: true))
+        XCTAssertNil(CanvasView.hoverCursor(for: .pointer, overCounter: false))
+        XCTAssertFalse(CanvasView.selectsCounterBeforeDrawing(tool: .pointer, counterHit: true))
+    }
+
+    func testCounterToolClickOnAnExistingCounterSelectsInsteadOfPlacing() throws {
+        let state = try makeState()
+        // A window-less canvas maps a zero-location event to the image centre.
+        let anchor = CGPoint(x: 100, y: 90)
+        let counter = Annotation(kind: .counter, points: [anchor], number: 1)
+        state.annotations = [counter]
+        state.selectedAnnotationID = nil
+        state.tool = .counter
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+
+        XCTAssertEqual(state.annotations.count, 1, "the click must not place a second counter")
+        XCTAssertEqual(state.selectedAnnotationID, counter.id)
+        XCTAssertEqual(state.annotations.first?.counterAnchor, anchor, "selecting must not move the pin")
+    }
+
+    func testCounterToolClickOnEmptyCanvasStillPlacesACounter() throws {
+        let state = try makeState()
+        let counter = Annotation(kind: .counter, points: [CGPoint(x: 10, y: 10)], number: 1)
+        state.annotations = [counter]
+        state.selectedAnnotationID = nil
+        state.tool = .counter
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+
+        XCTAssertEqual(state.annotations.count, 2, "an empty press still places a counter")
+        XCTAssertEqual(state.selectedAnnotationID, state.annotations.last?.id)
+    }
+
+    func testCounterToolUsesTheNumberedCircleSymbol() {
+        XCTAssertEqual(EditorTool.counter.symbolName, "1.circle")
+    }
+
     func testRulerLengthAndLabel() {
         let ruler = Annotation(
             kind: .ruler,
@@ -1767,6 +1853,20 @@ final class AnnotationTests: XCTestCase {
             eventNumber: 0,
             clickCount: 1,
             pressure: 0
+        ))
+    }
+
+    private func makeMouseDownEvent() throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
         ))
     }
 

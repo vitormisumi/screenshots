@@ -123,7 +123,7 @@ struct EditorView: View {
             )
         case .counter?:
             optionSlider(
-                symbol: "number.circle",
+                symbol: "1.circle",
                 value: counterSizeBinding,
                 range: 24...96,
                 label: "\(Int(state.counterSize))",

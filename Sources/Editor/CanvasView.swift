@@ -74,6 +74,7 @@ final class CanvasView: NSView {
     private var editingTextIsNew = false
     private var editingTextOriginal = ""
     private var magnifier: MagnifierState
+    private var hoveredCounterID: UUID?
 
     init(state: EditorState) {
         self.state = state
@@ -267,6 +268,30 @@ final class CanvasView: NSView {
 
     private func drawSelection(in context: CGContext, scale: CGFloat, backingScale: CGFloat) {
         guard let annotation = state.selectedAnnotation else { return }
+
+        if !Self.drawsSelectionOutline(for: annotation.kind) {
+            // Counters get no accent outline and no handles: the selection
+            // chrome is a small white rounded square on the click anchor.
+            let rect = Self.counterAnchorMarkerRect(anchor: annotation.counterAnchor, scale: scale)
+            let radius = rect.width * 0.3
+            let path = CGPath(
+                roundedRect: rect,
+                cornerWidth: radius,
+                cornerHeight: radius,
+                transform: nil
+            )
+            context.saveGState()
+            context.addPath(path)
+            context.setFillColor(NSColor.white.cgColor)
+            context.fillPath()
+            context.addPath(path)
+            context.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            context.setLineWidth(1 / (scale * max(backingScale, 1)))
+            context.strokePath()
+            context.restoreGState()
+            return
+        }
+
         let bounds = annotation.bounds
         guard bounds.width > 0 || bounds.height > 0 else { return }
 
@@ -290,6 +315,60 @@ final class CanvasView: NSView {
             context.stroke(rect)
         }
         context.restoreGState()
+    }
+
+    /// Selection chrome for a counter: a small white rounded square centred on
+    /// the pin's click anchor. `scale` is points per image pixel, so the marker
+    /// keeps the same size on screen at any zoom.
+    static func counterAnchorMarkerRect(anchor: CGPoint, scale: CGFloat) -> CGRect {
+        let size = 9 / max(scale, 0.0001)
+        return CGRect(
+            x: anchor.x - size / 2,
+            y: anchor.y - size / 2,
+            width: size,
+            height: size
+        )
+    }
+
+    /// Counters draw their own anchor marker instead of the accent outline and
+    /// resize handles every other kind gets.
+    static func drawsSelectionOutline(for kind: AnnotationKind) -> Bool {
+        kind != .counter
+    }
+
+    /// Cursor a hovered drawing tool maps to. `nil` means the pointer tool keeps
+    /// its handle-aware cursor, which `mouseMoved` resolves itself.
+    enum HoverCursor: Equatable {
+        case arrow
+        case crosshair
+        case iBeam
+
+        var nsCursor: NSCursor {
+            switch self {
+            case .arrow: return .arrow
+            case .crosshair: return .crosshair
+            case .iBeam: return .iBeam
+            }
+        }
+    }
+
+    /// A counter under a drawing tool gets selected, not drawn on, so the arrow
+    /// wins over the tool's crosshair. Text keeps its I-beam and the pointer
+    /// tool keeps its own behaviour.
+    static func hoverCursor(for tool: EditorTool, overCounter: Bool) -> HoverCursor? {
+        switch tool {
+        case .pointer: return nil
+        case .text: return .iBeam
+        default: return overCounter ? .arrow : .crosshair
+        }
+    }
+
+    /// True when a press with `tool` must pick up the counter under it instead
+    /// of starting a new annotation. Text keeps re-edit/placement; the pointer
+    /// tool already selects on its own path.
+    static func selectsCounterBeforeDrawing(tool: EditorTool, counterHit: Bool) -> Bool {
+        guard counterHit else { return false }
+        return tool != .text && tool != .pointer
     }
 
     // MARK: - Mouse
@@ -326,10 +405,23 @@ final class CanvasView: NSView {
             }
             addTextAnnotation(at: point)
             return
-        case .counter:
-            addCounterAnnotation(at: point)
-            return
         default:
+            // Every drawing tool picks up a counter under the press instead of
+            // drawing or placing on top of it; the counter tool included, so a
+            // click on an existing pin selects it rather than adding a new one.
+            let hitPoint = imagePoint(for: event)
+            if Self.selectsCounterBeforeDrawing(
+                tool: state.tool,
+                counterHit: state.counterAnnotation(at: hitPoint, tolerance: hitTolerance) != nil
+            ) {
+                pointerDown(at: hitPoint)
+                needsDisplay = true
+                return
+            }
+            if state.tool == .counter {
+                addCounterAnnotation(at: point)
+                return
+            }
             // Includes the magnifier: the live preview keeps following the
             // cursor while the placed lens is drawn like any rect tool.
             beginDrawing(at: point)
@@ -384,26 +476,29 @@ final class CanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        magnifier.cursor = imagePoint(for: event)
+        let point = imagePoint(for: event)
+        magnifier.cursor = point
+        hoveredCounterID = state.counterAnnotation(at: point, tolerance: hitTolerance)?.id
+
         if state.tool == .magnifier {
-            magnifier.isActive = true
-            NSCursor.crosshair.set()
-            needsDisplay = true
-            return
-        }
-        if state.tool != .pointer {
-            if state.tool == .text {
-                NSCursor.iBeam.set()
-            } else {
-                NSCursor.crosshair.set()
+            // The click selects the pin instead of placing a lens, so the live
+            // loupe would lie about what the click does.
+            let showLoupe = hoveredCounterID == nil
+            if magnifier.isActive != showLoupe {
+                magnifier.isActive = showLoupe
             }
+            needsDisplay = true
+        }
+
+        if let cursor = Self.hoverCursor(for: state.tool, overCounter: hoveredCounterID != nil) {
+            cursor.nsCursor.set()
             return
         }
+
         guard let selected = state.selectedAnnotation else {
             NSCursor.arrow.set()
             return
         }
-        let point = imagePoint(for: event)
         if let index = handleIndex(at: point, of: selected) {
             Self.cursor(forHandle: index).set()
         } else {
@@ -413,6 +508,7 @@ final class CanvasView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         magnifier.cursor = nil
+        hoveredCounterID = nil
         if magnifier.isActive {
             needsDisplay = true
         }
