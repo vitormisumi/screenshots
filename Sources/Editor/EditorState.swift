@@ -37,6 +37,7 @@ final class EditorState {
     var color: NSColor {
         didSet {
             guard !isApplyingToolDefaults else { return }
+            hasCustomColor = true
             applyColorToSelection()
         }
     }
@@ -51,6 +52,7 @@ final class EditorState {
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
     @ObservationIgnored private var isApplyingToolDefaults = false
+    @ObservationIgnored private var hasCustomColor = false
     @ObservationIgnored private var pendingStyleSnapshot = false
 
     init(image: CGImage) {
@@ -285,10 +287,14 @@ final class EditorState {
         case .pointer:
             break
         case .arrow, .line, .rectangle:
-            color = Self.defaultStrokeColor
+            if !hasCustomColor {
+                color = Self.defaultStrokeColor
+            }
             width = 4
         case .highlighter:
-            color = Self.highlighterColor
+            if !hasCustomColor {
+                color = Self.highlighterColor
+            }
             width = 18
         }
     }

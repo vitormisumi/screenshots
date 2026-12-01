@@ -571,6 +571,32 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.annotations[0].lineWidth, 13)
     }
 
+    func testChosenColourSurvivesToolSwitches() throws {
+        let state = try makeState()
+        let blue = NSColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+        state.color = blue
+
+        state.tool = .arrow
+        XCTAssertEqual(state.color, blue)
+        state.tool = .rectangle
+        XCTAssertEqual(state.color, blue)
+        state.tool = .highlighter
+        XCTAssertEqual(state.color, blue)
+        XCTAssertEqual(state.width, 18, "width still follows the tool")
+    }
+
+    func testFreshEditorUsesToolColourDefaults() throws {
+        let state = try makeState()
+
+        state.tool = .highlighter
+        XCTAssertEqual(state.color, EditorState.highlighterColor)
+        XCTAssertEqual(state.width, 18)
+
+        state.tool = .arrow
+        XCTAssertEqual(state.color, EditorState.defaultStrokeColor)
+        XCTAssertEqual(state.width, 4)
+    }
+
     // MARK: - Renderer
 
     func testRenderPreservesImageSize() throws {
