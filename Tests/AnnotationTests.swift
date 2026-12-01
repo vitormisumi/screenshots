@@ -1735,11 +1735,13 @@ final class AnnotationTests: XCTestCase {
         let layer = try XCTUnwrap(context.makeImage())
 
         // Export leaves selection chrome behind: the pin is the only thing in
-        // the layer. The point 5 px left and 5 px below the anchor sits outside
-        // both the badge and the tail, where a white anchor marker centred on
-        // the pin would show up.
+        // the layer. The 9 pt anchor marker is centred on the anchor, so its
+        // rect is x/y 45.5...54.5. The probe 3 px left of the anchor sits
+        // inside that rect but outside the pin, which only covers x >= 50 and
+        // y <= 50; it is on the marker's vertical centre line, so the rounded
+        // corner does not exclude it.
         XCTAssertEqual(
-            pixel(layer, x: Int(anchor.x) - 5, y: Int(anchor.y) + 5).a,
+            pixel(layer, x: Int(anchor.x) - 3, y: Int(anchor.y)).a,
             0,
             "the export must not draw the white anchor marker"
         )
