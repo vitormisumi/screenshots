@@ -196,9 +196,20 @@ struct Annotation: Identifiable, Equatable {
         case .text:
             return textBounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         case .counter:
-            guard let center = points.first else { return false }
-            return hypot(point.x - center.x, point.y - center.y)
-                <= counterDiameter / 2 + tolerance
+            let radius = counterDiameter / 2
+            let circle = counterBounds
+            let center = CGPoint(x: circle.midX, y: circle.midY)
+            if hypot(point.x - center.x, point.y - center.y) <= radius + tolerance {
+                return true
+            }
+            let tail = counterTail
+            if Self.triangle(tail, contains: point) {
+                return true
+            }
+            return (0..<tail.count).contains { index in
+                Self.distance(from: point, toSegment: tail[index], tail[(index + 1) % tail.count])
+                    <= tolerance
+            }
         default:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         }
@@ -310,15 +321,35 @@ struct Annotation: Identifiable, Equatable {
         counterDiameter * 0.55
     }
 
+    /// The click point the counter pin hangs from: `points[0]`. The badge
+    /// extends up and to the right of it, so the pin's bounds are not centred
+    /// on the anchor.
+    var counterAnchor: CGPoint {
+        points.first ?? .zero
+    }
+
+    /// The badge circle: a `counterDiameter` circle whose bottom-left corner is
+    /// the anchor. The tail lies inside this rect.
     var counterBounds: CGRect {
-        let center = points.first ?? .zero
-        let radius = counterDiameter / 2
+        let anchor = counterAnchor
         return CGRect(
-            x: center.x - radius,
-            y: center.y - radius,
+            x: anchor.x,
+            y: anchor.y - counterDiameter,
             width: counterDiameter,
             height: counterDiameter
         )
+    }
+
+    /// The pin tail: a triangle from the anchor to the circle's leftmost point
+    /// and the circle's bottommost point, so it meets the badge without a seam.
+    var counterTail: [CGPoint] {
+        let anchor = counterAnchor
+        let radius = counterDiameter / 2
+        return [
+            anchor,
+            CGPoint(x: anchor.x, y: anchor.y - radius),
+            CGPoint(x: anchor.x + radius, y: anchor.y),
+        ]
     }
 
     var rulerLength: CGFloat {
@@ -423,6 +454,21 @@ struct Annotation: Identifiable, Equatable {
         let t = max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
         let projection = CGPoint(x: start.x + t * dx, y: start.y + t * dy)
         return hypot(point.x - projection.x, point.y - projection.y)
+    }
+
+    /// True when the point lies inside or on the boundary of the triangle.
+    static func triangle(_ vertices: [CGPoint], contains point: CGPoint) -> Bool {
+        guard vertices.count == 3 else { return false }
+        func cross(_ origin: CGPoint, _ first: CGPoint, _ second: CGPoint) -> CGFloat {
+            (first.x - origin.x) * (second.y - origin.y)
+                - (first.y - origin.y) * (second.x - origin.x)
+        }
+        let first = cross(vertices[0], vertices[1], point)
+        let second = cross(vertices[1], vertices[2], point)
+        let third = cross(vertices[2], vertices[0], point)
+        let hasNegative = first < 0 || second < 0 || third < 0
+        let hasPositive = first > 0 || second > 0 || third > 0
+        return !(hasNegative && hasPositive)
     }
 
     static func rect(from start: CGPoint, to end: CGPoint) -> CGRect {

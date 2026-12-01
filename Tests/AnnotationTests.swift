@@ -868,11 +868,44 @@ final class AnnotationTests: XCTestCase {
     func testCounterGeometryAndHitTest() {
         let counter = Annotation(kind: .counter, points: [CGPoint(x: 50, y: 50)], number: 1)
 
-        XCTAssertEqual(counter.bounds, CGRect(x: 26, y: 26, width: 48, height: 48))
-        XCTAssertTrue(counter.hitTest(CGPoint(x: 50, y: 50), tolerance: 0))
-        XCTAssertTrue(counter.hitTest(CGPoint(x: 64, y: 50), tolerance: 0))
-        XCTAssertFalse(counter.hitTest(CGPoint(x: 90, y: 50), tolerance: 0))
+        // points[0] is the anchor; the badge sits up and to the right of it.
+        XCTAssertEqual(counter.counterAnchor, CGPoint(x: 50, y: 50))
+        XCTAssertEqual(counter.counterDiameter, 48)
+        XCTAssertEqual(counter.counterBounds, CGRect(x: 50, y: 2, width: 48, height: 48))
+        XCTAssertEqual(counter.bounds, CGRect(x: 50, y: 2, width: 48, height: 48))
+        XCTAssertEqual(counter.counterTail, [
+            CGPoint(x: 50, y: 50),
+            CGPoint(x: 50, y: 26),
+            CGPoint(x: 74, y: 50),
+        ])
+
+        XCTAssertTrue(counter.hitTest(CGPoint(x: 74, y: 26), tolerance: 0), "circle centre")
+        XCTAssertTrue(counter.hitTest(CGPoint(x: 56, y: 44), tolerance: 0), "inside the tail")
+        XCTAssertTrue(counter.hitTest(CGPoint(x: 50, y: 50), tolerance: 0), "the anchor itself")
+        XCTAssertFalse(counter.hitTest(CGPoint(x: 54, y: 6), tolerance: 0), "empty corner")
+        XCTAssertFalse(counter.hitTest(CGPoint(x: 30, y: 30), tolerance: 0))
+
+        XCTAssertTrue(counter.hitTest(CGPoint(x: 100, y: 26), tolerance: 3), "just past the circle edge")
+        XCTAssertFalse(counter.hitTest(CGPoint(x: 100, y: 26), tolerance: 0))
         XCTAssertEqual(counter.handlePoints, [])
+    }
+
+    func testCounterPinScalesWithTheDiameter() {
+        let counter = Annotation(
+            kind: .counter,
+            points: [CGPoint(x: 50, y: 50)],
+            fontSize: 96,
+            number: 1
+        )
+
+        XCTAssertEqual(counter.counterBounds, CGRect(x: 50, y: -46, width: 96, height: 96))
+        XCTAssertEqual(counter.counterTail, [
+            CGPoint(x: 50, y: 50),
+            CGPoint(x: 50, y: 2),
+            CGPoint(x: 98, y: 50),
+        ])
+        XCTAssertTrue(counter.hitTest(CGPoint(x: 98, y: 2), tolerance: 0), "circle centre")
+        XCTAssertFalse(counter.hitTest(CGPoint(x: 52, y: -40), tolerance: 0), "empty corner")
     }
 
     func testRulerLengthAndLabel() {
@@ -1194,7 +1227,7 @@ final class AnnotationTests: XCTestCase {
         let state = try makeState()
         let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))
         XCTAssertEqual(counter.fontSize, 48)
-        XCTAssertEqual(counter.counterBounds, CGRect(x: 76, y: 76, width: 48, height: 48))
+        XCTAssertEqual(counter.counterBounds, CGRect(x: 100, y: 52, width: 48, height: 48))
         XCTAssertEqual(counter.counterFontSize, 26.4, accuracy: 0.001)
 
         state.add(counter)
@@ -1203,9 +1236,9 @@ final class AnnotationTests: XCTestCase {
 
         let updated = try XCTUnwrap(state.annotations.first)
         XCTAssertEqual(updated.fontSize, 96)
-        XCTAssertEqual(updated.counterBounds, CGRect(x: 52, y: 52, width: 96, height: 96))
+        XCTAssertEqual(updated.counterBounds, CGRect(x: 100, y: 4, width: 96, height: 96))
         XCTAssertEqual(updated.counterFontSize, 52.8, accuracy: 0.001)
-        XCTAssertTrue(updated.hitTest(CGPoint(x: 140, y: 100), tolerance: 0))
+        XCTAssertTrue(updated.hitTest(CGPoint(x: 140, y: 40), tolerance: 0))
 
         XCTAssertEqual(
             state.makeAnnotation(kind: .counter, at: CGPoint(x: 10, y: 10)).fontSize,
@@ -1294,10 +1327,10 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testCounterRendersAtItsStoredDiameter() throws {
-        let state = try makeState(width: 120, height: 120)
+        let state = try makeState(width: 160, height: 160)
         state.annotations = [Annotation(
             kind: .counter,
-            points: [CGPoint(x: 60, y: 60)],
+            points: [CGPoint(x: 40, y: 120)],
             color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
             fontSize: 80,
             number: 1
@@ -1305,8 +1338,58 @@ final class AnnotationTests: XCTestCase {
 
         let image = state.render()
 
-        XCTAssertTrue(isRed(pixel(image, x: 30, y: 60)), "80 px badge reaches x=30")
-        XCTAssertGreaterThan(pixel(image, x: 10, y: 60).r, 245, "outside the badge stays white")
+        // The 80 px badge spans x 40..120 and y 40..120 above the anchor.
+        XCTAssertTrue(isRed(pixel(image, x: 50, y: 60)), "80 px badge reaches x=40")
+        XCTAssertGreaterThan(pixel(image, x: 140, y: 140).r, 245, "outside the badge stays white")
+    }
+
+    func testCounterRendersAsAPinAnchoredAtTheClickPoint() throws {
+        let anchor = CGPoint(x: 50, y: 50)
+        let counter = Annotation(
+            kind: .counter,
+            points: [anchor],
+            color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+            fontSize: 48,
+            number: 1
+        )
+        let state = try makeState(width: 120, height: 80)
+
+        // Draw the annotation layer on its own transparent context so empty
+        // parts of the bounds stay distinguishable from the badge fill.
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 120,
+            height: 80,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 120, height: 80))
+        context.saveGState()
+        context.translateBy(x: 0, y: 80)
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.draw([counter], in: context, image: state.image)
+        context.restoreGState()
+        let layer = try XCTUnwrap(context.makeImage())
+
+        XCTAssertTrue(isRed(pixel(layer, x: 58, y: 30)), "badge circle is filled")
+        XCTAssertTrue(isRed(pixel(layer, x: 54, y: 46)), "the tail is filled too")
+        XCTAssertEqual(pixel(layer, x: 54, y: 6).a, 0, "the empty corner stays transparent")
+        XCTAssertEqual(pixel(layer, x: 30, y: 30).a, 0, "outside the pin stays transparent")
+
+        // The white numeral sits inside the circle: some pixel there is white.
+        var numeralPixelFound = false
+        for x in 60..<88 {
+            for y in 10..<42 {
+                let sample = pixel(layer, x: x, y: y)
+                if sample.r > 240, sample.g > 240, sample.b > 240, sample.a == 255 {
+                    numeralPixelFound = true
+                }
+            }
+        }
+        XCTAssertTrue(numeralPixelFound, "the numeral is drawn white inside the circle")
     }
 
     func testCounterDragKeepsBadgeGeometry() {
@@ -1318,7 +1401,18 @@ final class AnnotationTests: XCTestCase {
         let moved = counter.moved(by: CGSize(width: 15, height: -10))
         XCTAssertEqual(moved.points, [CGPoint(x: 65, y: 40)])
         XCTAssertEqual(moved.number, 7)
-        XCTAssertEqual(moved.counterBounds.origin, CGPoint(x: 41, y: 16))
+        XCTAssertEqual(moved.counterAnchor, CGPoint(x: 65, y: 40))
+        XCTAssertEqual(moved.counterBounds.origin, CGPoint(x: 65, y: -8))
+        XCTAssertEqual(moved.counterTail, [
+            CGPoint(x: 65, y: 40),
+            CGPoint(x: 65, y: 16),
+            CGPoint(x: 89, y: 40),
+        ])
+        XCTAssertEqual(
+            moved.counterBounds.offsetBy(dx: -15, dy: 10),
+            counter.counterBounds,
+            "every part of the pin moves by the same delta"
+        )
     }
 
     func testMagnifierToolPlacesA160PointLens() throws {

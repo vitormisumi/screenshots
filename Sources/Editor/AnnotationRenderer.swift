@@ -204,11 +204,22 @@ enum AnnotationRenderer {
 
     private static func drawCounter(_ annotation: Annotation, in context: CGContext) {
         let rect = annotation.counterBounds
+        let tail = annotation.counterTail
         context.saveGState()
         defer { context.restoreGState() }
 
         context.setFillColor((annotation.color.usingColorSpace(.sRGB) ?? annotation.color).cgColor)
+        // Badge and tail share one colour and overlap at the anchor, so two
+        // plain fills read as a single pin with no seam. No border.
         context.fillEllipse(in: rect)
+        if tail.count == 3 {
+            context.beginPath()
+            context.move(to: tail[0])
+            context.addLine(to: tail[1])
+            context.addLine(to: tail[2])
+            context.closePath()
+            context.fillPath()
+        }
 
         let font = NSFont.systemFont(ofSize: annotation.counterFontSize, weight: .semibold)
         guard let numeral = textImage("\(annotation.number)", font: font, color: .white) else { return }
