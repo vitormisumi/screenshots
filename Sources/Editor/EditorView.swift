@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The editor chrome: a tool pill above a per-tool option bar, both floating
-/// over the AppKit canvas.
+/// The editor chrome: a tool pill above a per-tool option bar, both stacked
+/// above the AppKit canvas.
 struct EditorView: View {
     @Bindable var state: EditorState
 

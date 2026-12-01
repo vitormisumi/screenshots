@@ -303,12 +303,22 @@ final class CanvasView: NSView {
         let point = clampedImagePoint(for: event)
         switch state.tool {
         case .pointer:
-            if event.clickCount == 2, let text = textAnnotation(at: imagePoint(for: event)) {
+            if event.clickCount == 2,
+               let text = state.textAnnotation(at: imagePoint(for: event), tolerance: hitTolerance) {
                 beginTextEditing(text)
                 return
             }
             pointerDown(at: imagePoint(for: event))
         case .text:
+            // Re-edit an existing text annotation instead of stacking a new
+            // empty one on top of it.
+            if let text = state.textAnnotation(
+                at: imagePoint(for: event),
+                tolerance: hitTolerance
+            ) {
+                beginTextEditing(text)
+                return
+            }
             addTextAnnotation(at: point)
             return
         case .counter:
@@ -451,7 +461,7 @@ final class CanvasView: NSView {
         } else {
             var end = point
             if shift {
-                end = annotation.kind == .rectangle
+                end = annotation.usesSquareConstraint
                     ? Annotation.squared(point, from: dragOrigin)
                     : Annotation.snapped(point, from: dragOrigin)
             }
@@ -482,12 +492,6 @@ final class CanvasView: NSView {
 
     // MARK: - Text and counter
 
-    private func textAnnotation(at point: CGPoint) -> Annotation? {
-        state.annotations.reversed().first {
-            $0.kind == .text && $0.hitTest(point, tolerance: hitTolerance)
-        }
-    }
-
     private func addTextAnnotation(at point: CGPoint) {
         let annotation = state.makeAnnotation(kind: .text, at: point)
         state.beginGesture()
@@ -509,6 +513,7 @@ final class CanvasView: NSView {
     }
 
     private func presentTextEditor(for annotation: Annotation) {
+        state.isInlineTextEditing = true
         let layout = layout
         let scale = max(layout.scale, 0.0001)
         let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
@@ -537,16 +542,14 @@ final class CanvasView: NSView {
     /// cancelling an existing one restores its original text.
     private func finishTextEditing(commit text: String?) {
         guard let id = editingTextID else { return }
+        let isNew = editingTextIsNew
+        let original = editingTextOriginal
         editingTextID = nil
-        if let text {
-            state.commitText(id: id, text: text)
-        } else if editingTextIsNew {
-            state.remove(id: id)
-        } else if let index = state.annotations.firstIndex(where: { $0.id == id }) {
-            state.annotations[index].text = editingTextOriginal
-        }
-        state.endGesture()
+        editingTextIsNew = false
         editingTextOriginal = ""
+        state.isInlineTextEditing = false
+        state.finishTextEditing(id: id, commit: text, isNew: isNew, original: original)
+        state.endGesture()
         needsDisplay = true
     }
 

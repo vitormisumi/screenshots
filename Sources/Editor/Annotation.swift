@@ -305,6 +305,45 @@ struct Annotation: Identifiable, Equatable {
         "\(Int(rulerLength.rounded())) px"
     }
 
+    /// Axis-aligned origin for the ruler's "N px" label. The label is offset
+    /// perpendicular to the line (above a horizontal ruler, beside a vertical
+    /// one) so it never sits across the stroke, and is drawn upright by mapping
+    /// the box to the image's y-down space.
+    func rulerLabelOrigin(labelSize: CGSize) -> CGPoint? {
+        guard points.count >= 2 else { return nil }
+        let start = points[0]
+        let end = points[1]
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return nil }
+
+        let ux = dx / length
+        let uy = dy / length
+        // The upper side of a horizontal line; the right side of a vertical one.
+        let nx = uy
+        let ny = -ux
+        let halfExtent = (abs(nx) * labelSize.width + abs(ny) * labelSize.height) / 2
+        let offset = max(lineWidth / 2, 1) + 6 + halfExtent
+        let center = CGPoint(
+            x: (start.x + end.x) / 2 + nx * offset,
+            y: (start.y + end.y) / 2 + ny * offset
+        )
+        return CGPoint(
+            x: center.x - labelSize.width / 2,
+            y: center.y - labelSize.height / 2
+        )
+    }
+
+    /// Rect-like tools constrain Shift-drag to a square rather than snapping
+    /// the drag vector to 15°.
+    var usesSquareConstraint: Bool {
+        switch kind {
+        case .rectangle, .blur, .erase, .spotlight, .zoom: return true
+        default: return false
+        }
+    }
+
     /// The inscribed circle used by the zoom lens.
     var zoomCircleRect: CGRect {
         let rect = bounds

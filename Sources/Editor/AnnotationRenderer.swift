@@ -6,8 +6,9 @@ import CoreText
 /// The live canvas and the flattened export use this same renderer.
 ///
 /// Z-order: annotations draw in array order. Blur, erase, spotlight and zoom
-/// read the base image only; they affect whatever was drawn beneath them and
-/// are themselves covered by later annotations.
+/// redraw the base image (or a dim layer) inside their region, covering
+/// annotations drawn before them; annotations drawn after them stay visible on
+/// top.
 enum AnnotationRenderer {
     private static let ciContext = CIContext()
     private static let blurCache = NSCache<NSString, CGImage>()
@@ -260,11 +261,7 @@ enum AnnotationRenderer {
         )
         guard let label = textImage(annotation.rulerLabel, font: font, color: annotation.color) else { return }
         let labelSize = CGSize(width: label.width, height: label.height)
-        let midpoint = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
-        let labelOrigin = CGPoint(
-            x: midpoint.x - labelSize.width / 2,
-            y: midpoint.y - labelSize.height - annotation.lineWidth / 2 - 6
-        )
+        guard let labelOrigin = annotation.rulerLabelOrigin(labelSize: labelSize) else { return }
         drawImageUpright(
             label,
             in: CGRect(origin: labelOrigin, size: labelSize),
@@ -412,7 +409,7 @@ enum AnnotationRenderer {
         let rect = annotation.bounds.intersection(imageBounds)
         guard rect.width >= 1, rect.height >= 1 else { return nil }
 
-        let key = "\(annotation.id.uuidString)-\(annotation.blurRadius)-\(rect)-\(image.width)x\(image.height)" as NSString
+        let key = "\(ObjectIdentifier(image))-\(annotation.id.uuidString)-\(annotation.blurRadius)-\(rect)-\(image.width)x\(image.height)" as NSString
         if let cached = blurCache.object(forKey: key) {
             return (cached, rect)
         }
@@ -424,8 +421,11 @@ enum AnnotationRenderer {
             width: rect.width,
             height: rect.height
         )
-        let source = CIImage(cgImage: image).clampedToExtent().cropped(to: crop)
-        let blurred = source
+        // Keep the infinite edge-extended extent through the blur, then crop.
+        // Cropping first would discard the pixels just outside the rect and the
+        // blur would fade to transparent at its own edge.
+        let blurred = CIImage(cgImage: image)
+            .clampedToExtent()
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: annotation.blurRadius])
             .cropped(to: crop)
         guard let output = ciContext.createCGImage(blurred, from: crop) else { return nil }

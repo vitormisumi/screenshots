@@ -27,6 +27,10 @@ final class EditorState {
     /// without making SwiftUI re-render on every colour/slider event.
     @ObservationIgnored var onAnnotationsChanged: (() -> Void)?
 
+    /// True while an inline text field is open. Style edits must not close the
+    /// text gesture, or the later commit would lose its undo snapshot.
+    @ObservationIgnored var isInlineTextEditing = false
+
     var tool: EditorTool = .pointer {
         didSet {
             // Re-clicking the current tool must not wipe custom options.
@@ -171,20 +175,44 @@ final class EditorState {
         }
     }
 
-    /// Commits inline text. Empty or whitespace-only text removes the
-    /// annotation. Returns whether text was kept.
+    /// Finishes an inline text edit. `commit == nil` cancels: a new annotation
+    /// is removed, an existing one gets `original` back. An empty or
+    /// whitespace-only commit removes the annotation. Returns whether text was
+    /// kept. The surrounding gesture (`beginGesture`/`endGesture`) still owns
+    /// the undo entry, so cancel branches record nothing.
     @discardableResult
-    func commitText(id: UUID, text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            remove(id: id)
-            return false
-        }
+    func finishTextEditing(
+        id: UUID,
+        commit text: String?,
+        isNew: Bool,
+        original: String
+    ) -> Bool {
         guard let index = annotations.firstIndex(where: { $0.id == id }) else {
             return false
         }
-        annotations[index].text = trimmed
-        return true
+        if let text {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                remove(id: id)
+                return false
+            }
+            annotations[index].text = trimmed
+            return true
+        }
+        if isNew {
+            remove(id: id)
+            return false
+        }
+        annotations[index].text = original
+        return false
+    }
+
+    /// Topmost text annotation under `point`, used by the text tool and the
+    /// pointer tool's double-click re-edit.
+    func textAnnotation(at point: CGPoint, tolerance: CGFloat) -> Annotation? {
+        annotations.reversed().first {
+            $0.kind == .text && $0.hitTest(point, tolerance: tolerance)
+        }
     }
 
     private func nextCounterNumber() -> Int {
@@ -327,7 +355,9 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
-        closeOpenGestureForStyleEdit()
+        if !isInlineTextEditing {
+            closeOpenGestureForStyleEdit()
+        }
         annotations[index].color = color
         if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
@@ -342,7 +372,9 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
-        closeOpenGestureForStyleEdit()
+        if !isInlineTextEditing {
+            closeOpenGestureForStyleEdit()
+        }
         annotations[index].lineWidth = width
         if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {

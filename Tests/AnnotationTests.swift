@@ -663,18 +663,86 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(text.handlePoints, [])
     }
 
-    func testCommitTextKeepsTextAndRemovesEmpty() throws {
+    func testFinishTextEditingCommitsAndEmptyCommitRemoves() throws {
         let state = try makeState()
         let text = Annotation(kind: .text, points: [CGPoint(x: 10, y: 10)], fontSize: 24, text: "")
         state.beginGesture()
         state.add(text)
-        state.endGesture()
+        XCTAssertTrue(state.finishTextEditing(id: text.id, commit: "Hello", isNew: true, original: ""))
+        XCTAssertTrue(state.endGesture())
+        XCTAssertEqual(state.annotations.first?.text, "Hello")
 
-        XCTAssertTrue(state.commitText(id: text.id, text: "Hello"))
-        XCTAssertEqual(state.annotations[0].text, "Hello")
+        let empty = Annotation(kind: .text, points: [CGPoint(x: 20, y: 20)], fontSize: 24)
+        state.beginGesture()
+        state.add(empty)
+        XCTAssertFalse(state.finishTextEditing(id: empty.id, commit: "   ", isNew: true, original: ""))
+        XCTAssertFalse(state.endGesture())
+        XCTAssertEqual(state.annotations.map(\.id), [text.id])
+    }
 
-        XCTAssertFalse(state.commitText(id: text.id, text: "   "))
+    func testCancelNewTextRemovesItWithoutAnUndoEntry() throws {
+        let state = try makeState()
+        state.beginGesture()
+        let text = state.makeAnnotation(kind: .text, at: .zero)
+        state.add(text)
+
+        XCTAssertFalse(state.finishTextEditing(id: text.id, commit: nil, isNew: true, original: ""))
+        XCTAssertFalse(state.endGesture())
         XCTAssertTrue(state.annotations.isEmpty)
+        XCTAssertFalse(state.canUndo)
+    }
+
+    func testCancelExistingTextRestoresTheOriginalWithoutAnUndoEntry() throws {
+        let state = try makeState()
+        let text = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 10, y: 10)],
+            fontSize: 24,
+            text: "Hello"
+        )
+        state.annotations = [text]
+        state.beginGesture()
+
+        XCTAssertFalse(state.finishTextEditing(id: text.id, commit: nil, isNew: false, original: "Hello"))
+        XCTAssertFalse(state.endGesture())
+        XCTAssertEqual(state.annotations.first?.text, "Hello")
+        XCTAssertFalse(state.canUndo)
+    }
+
+    func testTextCommitIsOneUndoStep() throws {
+        let state = try makeState()
+        state.beginGesture()
+        let text = state.makeAnnotation(kind: .text, at: .zero)
+        state.add(text)
+        XCTAssertTrue(state.finishTextEditing(id: text.id, commit: "Hi", isNew: true, original: ""))
+        XCTAssertTrue(state.endGesture())
+
+        XCTAssertEqual(state.annotations.first?.text, "Hi")
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty, "undo removes the committed text in one step")
+        state.redo()
+        XCTAssertEqual(state.annotations.first?.text, "Hi")
+    }
+
+    func testStyleEditWhileInlineTextIsOpenKeepsTheCommitUndoable() throws {
+        let state = try makeState()
+        state.beginGesture()
+        let text = state.makeAnnotation(kind: .text, at: .zero)
+        state.add(text)
+        state.isInlineTextEditing = true
+
+        state.width = 14
+        XCTAssertTrue(state.isGestureActive, "a style edit must not close the text gesture")
+        XCTAssertEqual(state.annotations.first?.lineWidth, 14)
+
+        state.finishTextEditing(id: text.id, commit: "Hi", isNew: true, original: "")
+        state.isInlineTextEditing = false
+        XCTAssertTrue(state.endGesture())
+
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty, "one undo removes the text, not just its content")
+        state.redo()
+        XCTAssertEqual(state.annotations.first?.text, "Hi")
     }
 
     func testCounterNumbersNeverReuseAfterDelete() throws {
@@ -692,6 +760,24 @@ final class AnnotationTests: XCTestCase {
 
         XCTAssertEqual(third.number, 3)
         XCTAssertEqual(state.annotations.filter { $0.kind == .counter }.map(\.number), [1, 3])
+    }
+
+    func testCounterNumberAdvancesAfterUndo() throws {
+        let state = try makeState()
+        state.beginGesture()
+        let first = state.makeAnnotation(kind: .counter, at: CGPoint(x: 20, y: 20))
+        state.add(first)
+        state.endGesture()
+        XCTAssertEqual(first.number, 1)
+
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty)
+
+        state.beginGesture()
+        let second = state.makeAnnotation(kind: .counter, at: CGPoint(x: 60, y: 20))
+        state.add(second)
+        state.endGesture()
+        XCTAssertEqual(second.number, 2, "an undone counter number is not reused")
     }
 
     func testCounterGeometryAndHitTest() {
@@ -778,34 +864,83 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 4)
     }
 
-    func testRulerLabelIsInImagePixelsRegardlessOfDisplayScale() {
+    func testRulerLabelRoundsImagePixelsAndIgnoresTheViewScale() throws {
+        let state = try makeState(width: 800, height: 400)
         let ruler = Annotation(
             kind: .ruler,
-            points: [CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 0)],
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 210.4, y: 10)],
             lineWidth: 2
         )
-        XCTAssertEqual(ruler.rulerLabel, "200 px")
 
-        let scaled = Annotation(
-            kind: .ruler,
-            points: [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0)],
-            lineWidth: 2
+        // A half-size fitted view must not change the image-pixel label.
+        XCTAssertEqual(
+            state.fitScale(for: CGSize(width: 400, height: 200)),
+            0.5,
+            accuracy: 0.0001
         )
-        // A 2×-fitted canvas still reports the image-pixel length.
-        XCTAssertEqual(scaled.rulerLabel, "100 px")
+        XCTAssertEqual(ruler.rulerLength, 200.4, accuracy: 0.001)
+        XCTAssertEqual(ruler.rulerLabel, "200 px")
+        XCTAssertEqual(ruler.handlePoints.count, 2)
     }
 
-    func testTextDoubleClickHitTestOnlyFindsText() throws {
+    func testRulerLabelSitsBesideTheLineAndStaysUpright() {
+        let labelSize = CGSize(width: 40, height: 12)
+
+        let horizontal = Annotation(
+            kind: .ruler,
+            points: [CGPoint(x: 10, y: 50), CGPoint(x: 110, y: 50)],
+            lineWidth: 4
+        )
+        let horizontalOrigin = horizontal.rulerLabelOrigin(labelSize: labelSize)
+        XCTAssertEqual(horizontalOrigin?.x, 40)
+        XCTAssertLessThanOrEqual(horizontalOrigin!.y + labelSize.height, 50, "label sits above")
+
+        let vertical = Annotation(
+            kind: .ruler,
+            points: [CGPoint(x: 50, y: 10), CGPoint(x: 50, y: 110)],
+            lineWidth: 4
+        )
+        let verticalOrigin = vertical.rulerLabelOrigin(labelSize: labelSize)
+        XCTAssertEqual(verticalOrigin?.y, 54, "label is vertically centred on the line")
+        XCTAssertGreaterThan(verticalOrigin!.x, 50, "label sits to the right, not across the line")
+    }
+
+    func testRectToolsUseTheSquareConstraint() {
+        for kind in [AnnotationKind.rectangle, .blur, .erase, .spotlight, .zoom] {
+            XCTAssertTrue(Annotation(kind: kind).usesSquareConstraint, "\(kind)")
+        }
+        for kind in [AnnotationKind.line, .arrow, .ruler] {
+            XCTAssertFalse(Annotation(kind: kind).usesSquareConstraint, "\(kind)")
+        }
+    }
+
+    func testTextHitRoutingFindsOnlyTheTopmostText() throws {
         let state = try makeState()
-        let text = Annotation(
+        let back = Annotation(
             kind: .text,
             points: [CGPoint(x: 10, y: 10)],
             fontSize: 24,
-            text: "Hello"
+            text: "Back"
         )
-        state.add(text)
-        XCTAssertTrue(text.hitTest(CGPoint(x: 20, y: 20), tolerance: 2))
-        XCTAssertFalse(text.hitTest(CGPoint(x: 20, y: 200), tolerance: 2))
+        let shape = Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 0, y: 0), CGPoint(x: 80, y: 40)],
+            color: .red,
+            lineWidth: 4
+        )
+        let front = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 10, y: 10)],
+            fontSize: 24,
+            text: "Front"
+        )
+        state.annotations = [back, shape, front]
+
+        XCTAssertEqual(state.textAnnotation(at: CGPoint(x: 12, y: 14), tolerance: 2)?.id, front.id)
+
+        state.annotations = [shape]
+        XCTAssertNil(state.textAnnotation(at: CGPoint(x: 40, y: 20), tolerance: 2))
+        XCTAssertNil(state.textAnnotation(at: CGPoint(x: 200, y: 200), tolerance: 2))
     }
 
     func testCounterDragKeepsBadgeGeometry() {
@@ -862,6 +997,49 @@ final class AnnotationTests: XCTestCase {
         let crispBlue = pixel(image, x: 60, y: 74)
         XCTAssertGreaterThan(crispBlue.b, 200, "later annotations stay crisp over the blur")
         XCTAssertLessThan(crispBlue.r, 80)
+    }
+
+    func testBlurRegionEdgesAreOpaqueAndBlurred() throws {
+        let state = try makeState(width: 120, height: 80) { context in
+            // The red block starts exactly on the blur rect's left edge, so a
+            // correct blur mixes in the white content just outside the rect.
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 50, y: 20, width: 30, height: 40))
+        }
+        let blur = Annotation(
+            kind: .blur,
+            points: [CGPoint(x: 50, y: 20), CGPoint(x: 90, y: 60)],
+            blurRadius: 8
+        )
+
+        // Draw the annotation layer on its own transparent context so the
+        // blur's own alpha is visible, not hidden by the base image beneath it.
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 120,
+            height: 80,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 120, height: 80))
+        context.saveGState()
+        context.translateBy(x: 0, y: 80)
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.draw([blur], in: context, image: state.image)
+        context.restoreGState()
+        let layer = try XCTUnwrap(context.makeImage())
+
+        let edge = pixel(layer, x: 50, y: 40)
+        XCTAssertEqual(edge.a, 255, "the blur's edge must be fully opaque")
+        XCTAssertGreaterThan(edge.g, 20, "the edge blends with the white content outside the rect")
+        XCTAssertLessThan(edge.g, 255)
+
+        let interior = pixel(layer, x: 70, y: 40)
+        XCTAssertEqual(interior.a, 255)
+        XCTAssertEqual(pixel(layer, x: 30, y: 40).a, 0, "outside the rect stays transparent")
     }
 
     func testEraseFillsExactlyItsRegion() throws {
