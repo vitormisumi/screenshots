@@ -127,12 +127,14 @@ this task triggers from the menu.
     display: SCDisplay; let scale: CGFloat }`
   - `ScreenCaptureService`: `func shareableContent() async throws ->
     SCShareableContent`, `func captureScreen() async throws -> CapturedFrame`,
-    `func capture(area: CGRect, in display: SCDisplay, scale: CGFloat) async
-    throws -> CGImage`, `func capture(window: SCWindow, scale: CGFloat) async
-    throws -> CGImage`.
-  - `ScreenGeometry`: `func display(for point: CGPoint, in screens: [NSScreen],
-    displays: [SCDisplay]) -> (SCDisplay, NSScreen)?`, `func pixelRect(_ rect:
-    CGRect, displayHeight: CGFloat, scale: CGFloat) -> CGRect`.
+    `func capture(area: CGRect, in display: SCDisplay) async throws -> CGImage`,
+    `func capture(window: SCWindow) async throws -> CGImage` (both derive the
+    point→pixel scale from the content filter).
+  - `ScreenGeometry`: `ScreenFrame` (display id + AppKit frame),
+    `screenID(for:in:)`, `display(for point: CGPoint, in screens: [NSScreen],
+    displays: [SCDisplay]) -> (SCDisplay, NSScreen)?`, `pixelRect(_ rect:
+    CGRect, displayHeight: CGFloat, scale: CGFloat) -> CGRect`, and a clamped
+    crop helper.
   - `Permissions`: `screenRecordingDeniedAlert()` with Open System Settings.
   - `HUDPanel.show(_ text: String)`.
   - `ImageIO`: `pngData(_:)`, `sRGB(_:)`.
@@ -142,18 +144,21 @@ this task triggers from the menu.
 1. `ImageIO` helpers: normalize to sRGB and encode PNG. (test: encode/decode
    round-trip preserves dimensions; colorspace name)
 2. `ScreenGeometry`: match `SCDisplay.displayID` to `NSScreen` by
-   `NSScreenNumber`; choose display containing `NSEvent.mouseLocation`; convert
-   AppKit rects to top-left pixel crops using `display.frame` and
-   `scale = SCDisplay.width / display.frame.width`. (test: unit tests with
-   synthetic geometry, retina and non-retina)
+   `NSScreenNumber`; choose the display whose **AppKit** `NSScreen.frame`
+   contains `NSEvent.mouseLocation`; convert AppKit rects to top-left pixel
+   crops using the captured image's pixel scale (`capturedWidth /
+   display.frame.width`). (test: unit tests with synthetic AppKit frames,
+   including displays above/below and mismatched heights, retina and non-retina)
 3. `Permissions`: preflight via `SCShareableContent`; on
    `SCStreamError.userDeclined` present the alert and deep link. (manual:
    denial path shows the alert, no crash)
 4. `ScreenCaptureService.captureScreen()`: resolve content, exclude own
    application, pick display, `SCScreenshotManager.captureImage`, width =
-   `display.width`, height = `display.height`, `showsCursor = false`,
-   `captureResolution = .best`; normalize sRGB. (manual spike: capture and write
-   `/tmp/screenshots-spike.png`; verify dimensions equal the display)
+   `display.width × filter.pointPixelScale` (points × scale = native pixels),
+   height likewise, `showsCursor = false`, `captureResolution = .best`;
+   normalize sRGB. (manual spike: capture and write
+   `/private/var/folders/.../screenshots-spike.png`; verify dimensions equal the
+   display's native pixel size)
 5. `HUDPanel`: non-activating floating panel, bottom-center, fade after 1.4 s.
    (test: manual timing/position)
 6. Wire menu Capture Screen: close menu, wait 150 ms, capture, write PNG + TIFF

@@ -1,7 +1,8 @@
 # Screenshots — macOS capture and annotation app — Design
 
 **Date:** 2026-12-01
-**Status:** Proposed
+**Updated:** 2026-12-01 (capture scale and display-coordinate correction)
+**Status:** Approved
 **Owner:** Vitor
 **Supersedes:** none
 
@@ -76,23 +77,27 @@ shortcut → permission → capture → history.insert → after-capture action
 - Resolve `SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)`.
 - Exclude this app's windows with `SCContentFilter(display:excludingApplications:exceptingWindows:)`
   (or `desktopIndependentWindow` for window capture).
-- Target display = the `SCDisplay` whose global frame contains
-  `NSEvent.mouseLocation`; fallback to `NSScreen.main`.
-- **Screen**: `SCScreenshotManager.captureImage` with output width/height equal
-  to `SCDisplay.width/height` (native pixels), `showsCursor = false`,
+- Target display = the `SCDisplay` matching the `NSScreen` whose AppKit frame
+  contains `NSEvent.mouseLocation` (matched by `displayID`); fallback to the main
+  screen. `SCDisplay.frame` is Quartz (top-left origin) and must not be compared
+  with AppKit mouse points.
+- **Screen**: `SCScreenshotManager.captureImage` with output width/height in
+  pixels = `SCDisplay.width/height` (points) ×
+  `SCContentFilter.pointPixelScale`, `showsCursor = false`,
   `captureResolution = .best`.
 - **Area**: a transparent, dimmed live overlay with a crosshair. Click and drag
   to define the rectangle (direction agnostic); the selection is punched clear
   with a 1 px accent border and a live "W × H" badge. There are no handles and no
   move/resize after release. `Esc` cancels; a release smaller than 4×4 px cancels.
-  On release, capture the display with ScreenCaptureKit and crop at display scale
-  (`scale = SCDisplay.width / display.frame.width`).
+  On release, capture the display with ScreenCaptureKit and crop at the scale
+  derived from the captured image
+  (`scale = capturedWidth / SCDisplay.frame.width`, clamped to image bounds).
 - **Window**: capture the frozen display, dim it, and outline the hovered window
   (visible, layer 0, ≥ 40×40 pt, center on the display, not ours) with the accent
   color plus an app-name badge. Click captures with
-  `SCContentFilter(desktopIndependentWindow:)` at `window.frame × scale`,
-  `ignoreShadowsSingleWindow = true`, `showsCursor = false`, then applies §3.
-  `Esc` cancels.
+  `SCContentFilter(desktopIndependentWindow:)` at
+  `window.frame × filter.pointPixelScale`, `ignoreShadowsSingleWindow = true`,
+  `showsCursor = false`, then applies §3. `Esc` cancels.
 - All output is normalized to sRGB.
 - Overlays are borderless `NSPanel`s at `.statusBar + 1`,
   `[.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, `canBecomeKey = true`,
