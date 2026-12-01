@@ -164,6 +164,7 @@ final class AreaSelectionView: NSView {
             origin.y = selection.minY - badgeHeight - 6
         }
         origin.x = min(max(origin.x, 0), max(0, bounds.maxX - badgeWidth))
+        origin.y = max(origin.y, bounds.minY)
 
         let badgeRect = CGRect(
             x: origin.x,
