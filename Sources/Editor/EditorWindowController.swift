@@ -6,15 +6,12 @@ import SwiftUI
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private static let autosaveBase = "ScreenshotsEditorWindow"
-    private static var editorCount = 0
 
     let state: EditorState
     var onClose: ((EditorWindowController) -> Void)?
 
     init(image: CGImage) {
         self.state = EditorState(image: image)
-        Self.editorCount += 1
-        let index = Self.editorCount
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -29,7 +26,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView: EditorView(state: state))
-        configureFrame(for: image, window: window, index: index)
+        configureFrame(for: image, window: window)
     }
 
     @available(*, unavailable)
@@ -38,19 +35,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // A closed window keeps its content view, so stop the key monitor here.
+        if let canvas = Self.findCanvas(in: window?.contentView) {
+            canvas.stop()
+        }
         onClose?(self)
     }
 
-    private func configureFrame(for image: CGImage, window: NSWindow, index: Int) {
-        // Concurrent editors must not contend for one defaults key.
-        var autosaveName = index == 1
-            ? Self.autosaveBase
-            : "\(Self.autosaveBase)-\(index)"
-        if !window.setFrameAutosaveName(autosaveName) {
-            autosaveName = "\(autosaveName)-\(UUID().uuidString.prefix(8))"
-            _ = window.setFrameAutosaveName(autosaveName)
-        }
-        if window.setFrameUsingName(autosaveName) {
+    private func configureFrame(for image: CGImage, window: NSWindow) {
+        Self.assignAutosaveName(to: window)
+        let autosaveName = window.frameAutosaveName
+        if !autosaveName.isEmpty, window.setFrameUsingName(autosaveName) {
             return
         }
 
@@ -69,5 +64,33 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
         window.setContentSize(NSSize(width: width, height: height))
         window.centerOnMouseScreen()
+    }
+
+    /// Uses the base autosave name when it is free, otherwise the first free
+    /// `-2`, `-3`, … suffix, and a UUID suffix if every attempt is refused.
+    /// Closing an editor frees its name for the next one.
+    private static func assignAutosaveName(to window: NSWindow) {
+        if window.setFrameAutosaveName(autosaveBase) {
+            return
+        }
+        for index in 2...100 {
+            if window.setFrameAutosaveName("\(autosaveBase)-\(index)") {
+                return
+            }
+        }
+        _ = window.setFrameAutosaveName("\(autosaveBase)-\(UUID().uuidString.prefix(8))")
+    }
+
+    private static func findCanvas(in view: NSView?) -> CanvasView? {
+        guard let view else { return nil }
+        if let canvas = view as? CanvasView {
+            return canvas
+        }
+        for subview in view.subviews {
+            if let canvas = findCanvas(in: subview) {
+                return canvas
+            }
+        }
+        return nil
     }
 }

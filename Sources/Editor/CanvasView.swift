@@ -44,6 +44,7 @@ final class CanvasView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        guard window != nil else { return }
         window?.makeFirstResponder(self)
         installKeyMonitor()
     }
@@ -53,6 +54,12 @@ final class CanvasView: NSView {
             removeKeyMonitor()
         }
         super.viewWillMove(toWindow: newWindow)
+    }
+
+    /// Stops the local key monitor. Called when the editor window closes,
+    /// because a closed window keeps its content view attached.
+    func stop() {
+        removeKeyMonitor()
     }
 
     override func updateTrackingAreas() {
@@ -406,15 +413,19 @@ final class CanvasView: NSView {
             return true
         case 123:
             nudge(dx: -1, dy: 0, shift: shift)
+            needsDisplay = true
             return true
         case 124:
             nudge(dx: 1, dy: 0, shift: shift)
+            needsDisplay = true
             return true
         case 125:
             nudge(dx: 0, dy: 1, shift: shift)
+            needsDisplay = true
             return true
         case 126:
             nudge(dx: 0, dy: -1, shift: shift)
+            needsDisplay = true
             return true
         default:
             break

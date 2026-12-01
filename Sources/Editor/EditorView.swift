@@ -19,7 +19,6 @@ struct EditorView: View {
             ForEach(EditorTool.allCases) { tool in
                 Button {
                     state.tool = tool
-                    restoreCanvasFocus()
                 } label: {
                     Image(systemName: tool.symbolName)
                         .font(.system(size: 14, weight: .medium))
@@ -68,32 +67,6 @@ struct EditorView: View {
             get: { Double(state.width) },
             set: { state.width = CGFloat($0) }
         )
-    }
-
-    /// Clicking a tool button should not leave the canvas without a first
-    /// responder. The key monitor covers the colour well and slider, which must
-    /// keep focus while in use.
-    private func restoreCanvasFocus() {
-        DispatchQueue.main.async {
-            guard let window = NSApp.keyWindow,
-                  let canvas = Self.findCanvas(in: window.contentView) else {
-                return
-            }
-            window.makeFirstResponder(canvas)
-        }
-    }
-
-    private static func findCanvas(in view: NSView?) -> CanvasView? {
-        guard let view else { return nil }
-        if let canvas = view as? CanvasView {
-            return canvas
-        }
-        for subview in view.subviews {
-            if let canvas = findCanvas(in: subview) {
-                return canvas
-            }
-        }
-        return nil
     }
 }
 
