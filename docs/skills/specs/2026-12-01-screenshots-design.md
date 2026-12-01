@@ -154,7 +154,7 @@ Tools and defaults:
 | Rectangle | `R` | stroke 4 px, corners square, shift = square |
 | Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
 | Text | `T` | click places single-line inline `NSTextField`, 48 px default (12–240), Return commits, Esc cancels |
-| Counter | `N` | numbered badge, 48 px diameter default (24–96), auto number = highest remaining counter + 1, white numeral |
+| Counter | `N` | pin badge: circle (48 px default, 24–96) up-right of the click with a lower-left tail to the anchor; white numeral; auto number = highest remaining counter + 1 |
 | Ruler | `M` | line with end ticks and a centered "N px" label |
 | Blur | `B` | rect region, `CIGaussianBlur` radius 12 px (4–40) of the base image |
 | Erase | `E` | rect region, solid fill in the current colour |
@@ -166,7 +166,8 @@ Interaction rules:
 
 - Pointer: click selects (topmost hit), drag moves, Delete removes, arrow keys
   nudge 1 px (`⇧` = 10 px); resizing via handles (8 for rect tools, 2 endpoints
-  for line/arrow/ruler); selected annotation shows a 1 px accent outline.
+  for line/arrow/ruler); selected annotation shows a 1 px accent outline (counters
+  use the anchor marker instead).
 - Shift constrains arrow/line/ruler to 15° increments; Option centers
   rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom/
   magnifier square.
@@ -181,6 +182,13 @@ Interaction rules:
 - While the Magnifier tool is active a live preview follows the cursor; clicking
   places a persistent magnifier annotation (dragging defines its circle), which is
   selectable, resizable and exported. Switching tools hides the preview.
+- Counter pin: the click point is the anchor; the circle sits up and to the right
+  with a triangular tail from the circle's lower-left to the anchor. Selected
+  counters show no outline and no resize handles — a small white rounded square
+  marks the anchor. Hovering an existing counter with any drawing tool except
+  Text switches the cursor to the arrow and a click selects it (drag moves it)
+  instead of drawing or placing another counter; the Text tool keeps its I-beam
+  and re-edit behaviour.
 - Counter numbering is derived, not serial: a new counter gets the highest
   number currently on the canvas + 1. Deleting counters lowers the next number
   (deleting all of them restarts at 1), and undo/redo follow the same rule.

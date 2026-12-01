@@ -319,10 +319,15 @@ floating option bar.
    `NSTextField`; Return/blur commits, `Esc` cancels and removes empty text;
    double-click existing text re-edits; font size from options. (test: commit/
    cancel/empty removal; manual: editing focus)
-2. Counter: badge auto-number = highest remaining counter + 1 (deleting counters
-   lowers the next number; deleting all restarts at 1), 48 px diameter
-   (24–96, stored in `fontSize`), white numeral, current colour; drag/hit-test;
-   size slider when selected. (test: numbering after delete/delete-all/undo)
+2. Counter: pin badge — circle anchored up-right of the click with a lower-left
+   tail to the click point; auto-number = highest remaining counter + 1
+   (deleting counters lowers the next number; deleting all restarts at 1),
+   48 px diameter (24–96, stored in `fontSize`), white numeral, current colour;
+   shape-based hit test; no selection outline (white anchor square instead);
+   arrow cursor and click-select on hover with any drawing tool except Text;
+   `1.circle` tool icon; size slider when selected. (test: pin geometry, hit
+   test, render, numbering after delete/delete-all/undo, selection marker,
+   cursor decision)
 3. Ruler: two endpoints, end ticks, centered "N px" label using image pixels.
    (test: length formatting at 1×/2×)
 4. Blur: `CIGaussianBlur` of the base image crop, rect region, radius 4–40
