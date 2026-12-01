@@ -4,6 +4,9 @@ import AppKit
 /// implemented yet stay disabled rather than pretending to work.
 @MainActor
 final class StatusItemController: NSObject {
+    /// Called when Capture Screen is chosen, once the menu has closed.
+    var onCaptureScreen: (() -> Void)?
+
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
@@ -41,10 +44,11 @@ final class StatusItemController: NSObject {
 
         let captureScreen = captureItem(
             title: "Capture Screen",
-            action: nil,
+            action: #selector(captureScreenFromMenu),
             kind: .screen,
-            enabled: false
+            enabled: true
         )
+        captureScreen.target = self
         menu.addItem(captureScreen)
 
         let captureArea = captureItem(
@@ -102,6 +106,17 @@ final class StatusItemController: NSObject {
         }
         item.isEnabled = enabled
         return item
+    }
+
+    // MARK: - Actions
+
+    /// Gives the menu 150 ms to close before the screen is captured, so the
+    /// status menu itself never appears in the screenshot.
+    @objc private func captureScreenFromMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.onCaptureScreen?()
+        }
     }
 
     // MARK: - Hotkey mapping
