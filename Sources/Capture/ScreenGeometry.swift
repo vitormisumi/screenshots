@@ -70,6 +70,18 @@ enum ScreenGeometry {
         )
     }
 
+    /// Converts an `SCWindow.frame` (Quartz global points, top-left origin) on
+    /// `displayFrame` to display-local AppKit points (bottom-left origin) for
+    /// hover hit-testing on the overlay.
+    static func appKitRect(forWindowFrame windowFrame: CGRect, displayFrame: CGRect) -> CGRect {
+        CGRect(
+            x: windowFrame.minX - displayFrame.minX,
+            y: displayFrame.height - (windowFrame.minY - displayFrame.minY) - windowFrame.height,
+            width: windowFrame.width,
+            height: windowFrame.height
+        )
+    }
+
     /// The pixel crop for an AppKit area, clamped to the captured image.
     /// Returns nil when the scale is invalid or nothing positive remains.
     static func cropRect(

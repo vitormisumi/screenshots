@@ -161,4 +161,48 @@ final class ScreenGeometryTests: XCTestCase {
             )
         )
     }
+
+    // MARK: - Window coordinate mapping
+
+    func testWindowRectMapsToDisplayLocalAppKitOnMainDisplay() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let window = CGRect(x: 100, y: 100, width: 300, height: 200)
+
+        XCTAssertEqual(
+            ScreenGeometry.appKitRect(forWindowFrame: window, displayFrame: display),
+            CGRect(x: 100, y: 682, width: 300, height: 200)
+        )
+    }
+
+    func testWindowRectMapsOnDisplayAboveMain() {
+        // A display above the main one has a negative Quartz y origin.
+        let display = CGRect(x: 0, y: -982, width: 1512, height: 982)
+        let window = CGRect(x: 100, y: -800, width: 300, height: 200)
+
+        XCTAssertEqual(
+            ScreenGeometry.appKitRect(forWindowFrame: window, displayFrame: display),
+            CGRect(x: 100, y: 600, width: 300, height: 200)
+        )
+    }
+
+    func testWindowRectMapsOnDisplayBelowMain() {
+        let display = CGRect(x: 0, y: 982, width: 1512, height: 982)
+        let window = CGRect(x: 100, y: 1100, width: 300, height: 200)
+
+        XCTAssertEqual(
+            ScreenGeometry.appKitRect(forWindowFrame: window, displayFrame: display),
+            CGRect(x: 100, y: 664, width: 300, height: 200)
+        )
+    }
+
+    func testWindowRectMapsOnMismatchedHeightDisplayBesideMain() {
+        // 2560 × 1440 display whose top is aligned with the 982 pt main screen.
+        let display = CGRect(x: 1512, y: -458, width: 2560, height: 1440)
+        let window = CGRect(x: 1600, y: -300, width: 400, height: 300)
+
+        XCTAssertEqual(
+            ScreenGeometry.appKitRect(forWindowFrame: window, displayFrame: display),
+            CGRect(x: 88, y: 982, width: 400, height: 300)
+        )
+    }
 }

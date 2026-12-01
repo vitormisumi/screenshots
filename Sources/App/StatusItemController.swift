@@ -6,6 +6,10 @@ import AppKit
 final class StatusItemController: NSObject {
     /// Called when Capture Screen is chosen, once the menu has closed.
     var onCaptureScreen: (() -> Void)?
+    /// Called when Capture Area is chosen, once the menu has closed.
+    var onCaptureArea: (() -> Void)?
+    /// Called when Capture Window is chosen, once the menu has closed.
+    var onCaptureWindow: (() -> Void)?
 
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
@@ -53,18 +57,20 @@ final class StatusItemController: NSObject {
 
         let captureArea = captureItem(
             title: "Capture Area",
-            action: nil,
+            action: #selector(captureAreaFromMenu),
             kind: .area,
-            enabled: false
+            enabled: true
         )
+        captureArea.target = self
         menu.addItem(captureArea)
 
         let captureWindow = captureItem(
             title: "Capture Window",
-            action: nil,
+            action: #selector(captureWindowFromMenu),
             kind: .window,
-            enabled: false
+            enabled: true
         )
+        captureWindow.target = self
         menu.addItem(captureWindow)
 
         menu.addItem(.separator())
@@ -110,12 +116,26 @@ final class StatusItemController: NSObject {
 
     // MARK: - Actions
 
-    /// Gives the menu 150 ms to close before the screen is captured, so the
-    /// status menu itself never appears in the screenshot.
+    /// Gives the menu 150 ms to close before anything is captured, so the
+    /// status menu itself never appears in the screenshot or overlay.
     @objc private func captureScreenFromMenu() {
         statusItem.menu?.cancelTracking()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.onCaptureScreen?()
+        }
+    }
+
+    @objc private func captureAreaFromMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.onCaptureArea?()
+        }
+    }
+
+    @objc private func captureWindowFromMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.onCaptureWindow?()
         }
     }
 
