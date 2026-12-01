@@ -132,9 +132,10 @@ the visible frame. Layout:
 
 - Canvas card centered on a subtle checkerboard (`#1E1E1E`/`#262626` in dark,
   `#ECECEC`/`#F5F5F5` in light) with a soft shadow.
-- Floating tool pill at the top (`.ultraThinMaterial`, 13 icon buttons).
-- Floating option bar below it: `NSColorWell`, width slider, and per-tool control
-  (text size, blur radius, zoom factor, spotlight shape).
+- Tool pill stacked at the top (`.ultraThinMaterial`, 13 icon buttons).
+- Option bar below it: `NSColorWell`, width slider, and the selected
+  annotation/tool control (text size, counter size, blur radius, zoom/magnifier
+  factor, spotlight shape).
 - Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
   button — closing the window discards annotations and keeps the original in
   history.
@@ -152,14 +153,14 @@ Tools and defaults:
 | Line | `L` | stroke 4 px, shift snaps to 15° |
 | Rectangle | `R` | stroke 4 px, corners square, shift = square |
 | Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
-| Text | `T` | click places single-line inline `NSTextField`, 24 px, Return commits, Esc cancels |
-| Counter | `N` | 30 px numbered badge, auto number = max + 1, white numeral |
+| Text | `T` | click places single-line inline `NSTextField`, 48 px default (12–240), Return commits, Esc cancels |
+| Counter | `N` | numbered badge, 48 px diameter default (24–96), auto number = max + 1, white numeral |
 | Ruler | `M` | line with end ticks and a centered "N px" label |
-| Blur | `B` | rect region, `CIGaussianBlur` radius 12 px of the base image |
+| Blur | `B` | rect region, `CIGaussianBlur` radius 12 px (4–40) of the base image |
 | Erase | `E` | rect region, solid fill in the current colour |
 | Spotlight | `S` | ellipse (toggleable to rect), dims outside 60% black |
 | Zoom | `Z` | circular lens magnifying what is beneath it, factor 2.0 (1.5–4.0), 3 px border |
-| Magnifier | `G` | live 2× loupe following the cursor, 56 pt radius; never exported |
+| Magnifier | `G` | live preview plus a placeable lens annotation (default 160×160 px, 2.0×, 1.5–4.0), exported |
 
 Interaction rules:
 
@@ -167,11 +168,19 @@ Interaction rules:
   nudge 1 px (`⇧` = 10 px); resizing via handles (8 for rect tools, 2 endpoints
   for line/arrow/ruler); selected annotation shows a 1 px accent outline.
 - Shift constrains arrow/line/ruler to 15° increments; Option centers
-  rectangles/spotlights on the drag origin.
-- Text: double-click an existing text annotation re-opens inline editing.
-- Blur/erase/spotlight/zoom are rectangular (zoom drawn as an inscribed circle).
-- While the Magnifier tool is active it never commits an annotation; switching
-  tools hides the loupe.
+  rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom
+  square.
+- Text: double-click (or click with the Text tool) an existing text annotation
+  re-opens inline editing.
+- Blur/erase/spotlight/zoom are rectangular (zoom/magnifier drawn as an inscribed
+  circle).
+- The option bar follows the selection: selecting text/counter/blur/zoom/magnifier/
+  spotlight shows that kind's size/radius/factor/shape control and syncs it to the
+  annotation; changing it updates the annotation. Colour and width remain global
+  user choices and never sync from a selection.
+- While the Magnifier tool is active a live preview follows the cursor; clicking
+  places a persistent magnifier annotation (dragging defines its circle), which is
+  selectable, resizable and exported. Switching tools hides the preview.
 - Undo/redo: `[Annotation]` snapshots with a 100-step cap, one snapshot per
   completed gesture (mouse-up, text commit, delete, nudge burst). `⌘Z` /
   `⇧⌘Z`.
