@@ -250,6 +250,78 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(Double(state.color.usingColorSpace(.sRGB)!.blueComponent), 0.039, accuracy: 0.01)
     }
 
+    func testNoOpGestureDoesNotRecordUndo() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.beginGesture()
+        state.add(rectangle)
+        state.endGesture()
+        state.selectedAnnotationID = rectangle.id
+
+        // Move and put it back, all inside one gesture.
+        state.beginGesture()
+        state.update(rectangle.moved(by: CGSize(width: 20, height: 10)))
+        state.update(rectangle)
+        state.endGesture()
+
+        // The only undo step is the add gesture, not the no-op move.
+        XCTAssertTrue(state.canUndo)
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty)
+        XCTAssertFalse(state.canUndo)
+    }
+
+    func testDeleteClearsRedo() throws {
+        let state = try makeState()
+        let first = makeRectangle(x: 10)
+        let second = makeRectangle(x: 40)
+
+        state.beginGesture()
+        state.add(first)
+        state.endGesture()
+        state.beginGesture()
+        state.add(second)
+        state.endGesture()
+
+        state.undo()
+        XCTAssertTrue(state.canRedo)
+
+        state.selectedAnnotationID = first.id
+        state.deleteSelected()
+
+        XCTAssertFalse(state.canRedo)
+        XCTAssertTrue(state.annotations.isEmpty)
+    }
+
+    func testResizeAcrossTheOppositeEdgeKeepsANormalisedRect() {
+        var rectangle = Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)],
+            color: .red,
+            lineWidth: 4
+        )
+
+        // Drag the top-left handle past the bottom-right corner.
+        rectangle = rectangle.resized(handleIndex: 0, to: CGPoint(x: 120, y: 120))
+
+        XCTAssertEqual(rectangle.bounds, CGRect(x: 80, y: 80, width: 40, height: 40))
+        XCTAssertEqual(rectangle.points[0], CGPoint(x: 80, y: 80))
+        XCTAssertEqual(rectangle.points[1], CGPoint(x: 120, y: 120))
+    }
+
+    func testReassigningTheSameToolKeepsCustomOptions() throws {
+        let state = try makeState()
+        state.tool = .arrow
+        let custom = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)
+        state.color = custom
+        state.width = 12
+
+        state.tool = .arrow
+
+        XCTAssertEqual(state.width, 12)
+        XCTAssertEqual(state.color, custom)
+    }
+
     // MARK: - Renderer
 
     func testRenderPreservesImageSize() throws {

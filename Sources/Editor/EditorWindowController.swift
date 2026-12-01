@@ -5,11 +5,16 @@ import SwiftUI
 /// the annotations and leaves the capture untouched.
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
+    private static let autosaveBase = "ScreenshotsEditorWindow"
+    private static var editorCount = 0
+
     let state: EditorState
     var onClose: ((EditorWindowController) -> Void)?
 
     init(image: CGImage) {
         self.state = EditorState(image: image)
+        Self.editorCount += 1
+        let index = Self.editorCount
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -24,7 +29,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView: EditorView(state: state))
-        configureFrame(for: image, window: window)
+        configureFrame(for: image, window: window, index: index)
     }
 
     @available(*, unavailable)
@@ -36,9 +41,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         onClose?(self)
     }
 
-    private func configureFrame(for image: CGImage, window: NSWindow) {
-        let autosaveName = "ScreenshotsEditorWindow"
-        window.setFrameAutosaveName(autosaveName)
+    private func configureFrame(for image: CGImage, window: NSWindow, index: Int) {
+        // Concurrent editors must not contend for one defaults key.
+        var autosaveName = index == 1
+            ? Self.autosaveBase
+            : "\(Self.autosaveBase)-\(index)"
+        if !window.setFrameAutosaveName(autosaveName) {
+            autosaveName = "\(autosaveName)-\(UUID().uuidString.prefix(8))"
+            _ = window.setFrameAutosaveName(autosaveName)
+        }
         if window.setFrameUsingName(autosaveName) {
             return
         }

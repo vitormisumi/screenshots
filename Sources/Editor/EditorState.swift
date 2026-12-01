@@ -17,7 +17,11 @@ final class EditorState {
     var selectedAnnotationID: UUID?
 
     var tool: EditorTool = .pointer {
-        didSet { applyToolDefaults() }
+        didSet {
+            // Re-clicking the current tool must not wipe custom options.
+            guard oldValue != tool else { return }
+            applyToolDefaults()
+        }
     }
     var color: NSColor
     var width: CGFloat = 4

@@ -21,6 +21,7 @@ final class CanvasView: NSView {
     private var nudgeGestureActive = false
     private var nudgeEndWorkItem: DispatchWorkItem?
     private var trackingArea: NSTrackingArea?
+    private var keyMonitor: Any?
 
     init(state: EditorState) {
         self.state = state
@@ -44,6 +45,14 @@ final class CanvasView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         window?.makeFirstResponder(self)
+        installKeyMonitor()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            removeKeyMonitor()
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func updateTrackingAreas() {
@@ -132,7 +141,11 @@ final class CanvasView: NSView {
         context.restoreGState()
 
         AnnotationRenderer.draw(state.annotations, in: context, image: state.image)
-        drawSelection(in: context, scale: layout.scale)
+        drawSelection(
+            in: context,
+            scale: layout.scale,
+            backingScale: window?.backingScaleFactor ?? 1
+        )
 
         context.restoreGState()
     }
@@ -168,15 +181,16 @@ final class CanvasView: NSView {
         }
     }
 
-    private func drawSelection(in context: CGContext, scale: CGFloat) {
+    private func drawSelection(in context: CGContext, scale: CGFloat, backingScale: CGFloat) {
         guard let annotation = state.selectedAnnotation else { return }
         let bounds = annotation.bounds
         guard bounds.width > 0 || bounds.height > 0 else { return }
 
         context.saveGState()
         let accent = NSColor.controlAccentColor
+        let pixel = 1 / (scale * max(backingScale, 1))
         context.setStrokeColor(accent.cgColor)
-        context.setLineWidth(1 / scale)
+        context.setLineWidth(pixel)
         context.stroke(bounds)
 
         let handleSize = 7 / scale
@@ -351,45 +365,103 @@ final class CanvasView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.command),
-           event.charactersIgnoringModifiers?.lowercased() == "z" {
-            finishNudgeBurst()
-            if event.modifierFlags.contains(.shift) {
-                state.redo()
-            } else {
-                state.undo()
-            }
-            needsDisplay = true
+        if handleKeyDown(event) {
             return
         }
+        super.keyDown(with: event)
+    }
+
+    /// Shared by the canvas's own `keyDown` and the window-scoped monitor, so
+    /// shortcuts still work when the colour well, slider or a button has focus.
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let characters = event.charactersIgnoringModifiers?.lowercased()
+        let command = modifiers.contains(.command)
+        let shift = modifiers.contains(.shift)
+        let blocked = modifiers.intersection([.option, .control]).isEmpty
+        let commandOnly = command && !shift && blocked
+        let commandShift = command && shift && blocked
+        let plain = !command && blocked
+
+        if commandOnly, characters == "z" {
+            finishNudgeBurst()
+            state.undo()
+            needsDisplay = true
+            return true
+        }
+        if commandShift, characters == "z" {
+            finishNudgeBurst()
+            state.redo()
+            needsDisplay = true
+            return true
+        }
+
+        guard plain else { return false }
 
         switch event.keyCode {
         case 51, 117:
             finishNudgeBurst()
             state.deleteSelected()
+            needsDisplay = true
+            return true
         case 123:
-            nudge(dx: -1, dy: 0, shift: event.modifierFlags.contains(.shift))
+            nudge(dx: -1, dy: 0, shift: shift)
+            return true
         case 124:
-            nudge(dx: 1, dy: 0, shift: event.modifierFlags.contains(.shift))
+            nudge(dx: 1, dy: 0, shift: shift)
+            return true
         case 125:
-            nudge(dx: 0, dy: 1, shift: event.modifierFlags.contains(.shift))
+            nudge(dx: 0, dy: 1, shift: shift)
+            return true
         case 126:
-            nudge(dx: 0, dy: -1, shift: event.modifierFlags.contains(.shift))
+            nudge(dx: 0, dy: -1, shift: shift)
+            return true
         default:
-            finishNudgeBurst()
-            switch event.charactersIgnoringModifiers?.lowercased() {
-            case "v": state.tool = .pointer
-            case "a": state.tool = .arrow
-            case "l": state.tool = .line
-            case "r": state.tool = .rectangle
-            case "h": state.tool = .highlighter
-            default:
-                super.keyDown(with: event)
-                return
-            }
+            break
+        }
+
+        finishNudgeBurst()
+        switch characters {
+        case "v": state.tool = .pointer
+        case "a": state.tool = .arrow
+        case "l": state.tool = .line
+        case "r": state.tool = .rectangle
+        case "h": state.tool = .highlighter
+        default: return false
         }
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
+        return true
+    }
+
+    // MARK: - Key monitor
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return MainActor.assumeIsolated {
+                self.handleMonitoredKeyDown(event)
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    /// Local monitors see every key event in the app. Only act for this
+    /// canvas's key window, and never while a text editor is first responder
+    /// (Task 5's inline text relies on that).
+    private func handleMonitoredKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard let window, window.isKeyWindow else { return event }
+        if window.firstResponder is NSTextView || window.firstResponder is NSText {
+            return event
+        }
+        return handleKeyDown(event) ? nil : event
     }
 
     /// Ends an arrow-key nudge burst before another gesture starts, so gestures
