@@ -17,9 +17,10 @@ final class EditorState {
     var selectedAnnotationID: UUID? {
         didSet {
             guard oldValue != selectedAnnotationID else { return }
-            // Style choices stay as the user set them; selection only affects
-            // which annotation future edits apply to.
+            // Colour and width stay as the user set them; only the matching
+            // type-specific option mirrors the selected annotation.
             pendingStyleSnapshot = false
+            syncOptionsFromSelection()
         }
     }
 
@@ -57,12 +58,40 @@ final class EditorState {
         }
     }
 
-    /// Task 5 option values. New annotations clamp them to the ranges in spec
-    /// §4, so the model stays valid even if a control misbehaves.
-    var textSize: CGFloat = 24
-    var blurRadius: CGFloat = 12
-    var zoomFactor: CGFloat = 2
-    var spotlightShape: SpotlightShape = .ellipse
+    /// Tool option values. New annotations clamp them to the documented ranges,
+    /// so the model stays valid even if a control misbehaves. Changing one
+    /// applies to the selected annotation of the matching kind and stays
+    /// undo-neutral; selection sync writes the option back without reapplying.
+    var textSize: CGFloat = 48 {
+        didSet {
+            guard !isSyncingOptions else { return }
+            applyTextSizeToSelection()
+        }
+    }
+    var counterSize: CGFloat = 48 {
+        didSet {
+            guard !isSyncingOptions else { return }
+            applyCounterSizeToSelection()
+        }
+    }
+    var blurRadius: CGFloat = 12 {
+        didSet {
+            guard !isSyncingOptions else { return }
+            applyBlurRadiusToSelection()
+        }
+    }
+    var zoomFactor: CGFloat = 2 {
+        didSet {
+            guard !isSyncingOptions else { return }
+            applyZoomFactorToSelection()
+        }
+    }
+    var spotlightShape: SpotlightShape = .ellipse {
+        didSet {
+            guard !isSyncingOptions else { return }
+            applySpotlightShapeToSelection()
+        }
+    }
 
     @ObservationIgnored private var counterSerial = 0
 
@@ -73,6 +102,7 @@ final class EditorState {
     @ObservationIgnored private var hasCustomColor = false
     @ObservationIgnored private var hasCustomWidth = false
     @ObservationIgnored private var pendingStyleSnapshot = false
+    @ObservationIgnored private var isSyncingOptions = false
 
     init(image: CGImage) {
         self.image = image
@@ -123,14 +153,14 @@ final class EditorState {
                 kind: .text,
                 points: [point],
                 color: color,
-                fontSize: min(max(textSize, 12), 72)
+                fontSize: min(max(textSize, 12), 240)
             )
         case .counter:
             return Annotation(
                 kind: .counter,
                 points: [point],
                 color: color,
-                fontSize: Annotation.counterFontSize,
+                fontSize: min(max(counterSize, 24), 96),
                 number: nextCounterNumber()
             )
         case .ruler:
@@ -162,6 +192,14 @@ final class EditorState {
             return Annotation(
                 kind: .zoom,
                 points: [point, point],
+                color: color,
+                zoomFactor: min(max(zoomFactor, 1.5), 4)
+            )
+        case .magnifier:
+            let lens = Annotation.magnifierRect(centeredAt: point)
+            return Annotation(
+                kind: .magnifier,
+                points: [lens.origin, CGPoint(x: lens.maxX, y: lens.maxY)],
                 color: color,
                 zoomFactor: min(max(zoomFactor, 1.5), 4)
             )
@@ -281,6 +319,7 @@ final class EditorState {
         redoStack.append(annotations)
         annotations = snapshot
         pruneSelection()
+        syncOptionsFromSelection()
     }
 
     func redo() {
@@ -292,6 +331,7 @@ final class EditorState {
         }
         annotations = snapshot
         pruneSelection()
+        syncOptionsFromSelection()
     }
 
     private func pushUndoSnapshot(_ snapshot: [Annotation]? = nil) {
@@ -346,6 +386,81 @@ final class EditorState {
     // MARK: - Tool defaults
 
     var isGestureActive: Bool { gestureSnapshot != nil }
+
+    // MARK: - Option context
+
+    /// Mirrors the selected annotation's type-specific option so the option bar
+    /// shows its actual value. Colour and width intentionally stay global.
+    private func syncOptionsFromSelection() {
+        guard let annotation = selectedAnnotation else { return }
+        isSyncingOptions = true
+        defer { isSyncingOptions = false }
+
+        switch annotation.kind {
+        case .text:
+            textSize = annotation.fontSize
+        case .counter:
+            counterSize = annotation.fontSize
+        case .blur:
+            blurRadius = annotation.blurRadius
+        case .zoom, .magnifier:
+            zoomFactor = annotation.zoomFactor
+        case .spotlight:
+            spotlightShape = annotation.spotlightShape
+        default:
+            break
+        }
+    }
+
+    /// Applies a type-specific option edit to the selected annotation. Like
+    /// colour and width it is undo-neutral and repaints the canvas directly.
+    private func applyOptionToSelection(_ update: (inout Annotation) -> Void) {
+        guard let id = selectedAnnotationID,
+              let index = annotations.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        if !isInlineTextEditing {
+            closeOpenGestureForStyleEdit()
+        }
+        update(&annotations[index])
+        if pendingStyleSnapshot,
+           let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
+            update(&undoStack[undoStack.count - 1][snapshotIndex])
+        }
+        onAnnotationsChanged?()
+    }
+
+    private func applyTextSizeToSelection() {
+        guard selectedAnnotation?.kind == .text else { return }
+        let size = min(max(textSize, 12), 240)
+        applyOptionToSelection { $0.fontSize = size }
+    }
+
+    private func applyCounterSizeToSelection() {
+        guard selectedAnnotation?.kind == .counter else { return }
+        let size = min(max(counterSize, 24), 96)
+        applyOptionToSelection { $0.fontSize = size }
+    }
+
+    private func applyBlurRadiusToSelection() {
+        guard selectedAnnotation?.kind == .blur else { return }
+        let radius = min(max(blurRadius, 4), 40)
+        applyOptionToSelection { $0.blurRadius = radius }
+    }
+
+    private func applyZoomFactorToSelection() {
+        guard let kind = selectedAnnotation?.kind,
+              kind == .zoom || kind == .magnifier else {
+            return
+        }
+        let factor = min(max(zoomFactor, 1.5), 4)
+        applyOptionToSelection { $0.zoomFactor = factor }
+    }
+
+    private func applySpotlightShapeToSelection() {
+        guard selectedAnnotation?.kind == .spotlight else { return }
+        applyOptionToSelection { $0.spotlightShape = spotlightShape }
+    }
 
     /// Colour changes apply only to the selected annotation's colour; width is
     /// left alone. Style edits stay out of undo: a colour-panel or slider drag

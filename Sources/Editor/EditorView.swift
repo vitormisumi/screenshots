@@ -74,25 +74,41 @@ struct EditorView: View {
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 
+    /// A selected annotation drives the type-specific control; otherwise the
+    /// active tool does.
+    private var optionKind: AnnotationKind? {
+        state.selectedAnnotation?.kind ?? state.tool.annotationKind
+    }
+
     private var hasToolOptions: Bool {
-        switch state.tool {
-        case .text, .blur, .zoom, .spotlight: return true
-        default: return false
+        switch optionKind {
+        case .text?, .counter?, .blur?, .zoom?, .magnifier?, .spotlight?:
+            return true
+        default:
+            return false
         }
     }
 
     @ViewBuilder
     private var toolOptions: some View {
-        switch state.tool {
-        case .text:
+        switch optionKind {
+        case .text?:
             optionSlider(
                 symbol: "textformat.size",
                 value: textSizeBinding,
-                range: 12...72,
+                range: 12...240,
                 label: "\(Int(state.textSize))",
                 help: "Text size"
             )
-        case .blur:
+        case .counter?:
+            optionSlider(
+                symbol: "number.circle",
+                value: counterSizeBinding,
+                range: 24...96,
+                label: "\(Int(state.counterSize))",
+                help: "Counter size"
+            )
+        case .blur?:
             optionSlider(
                 symbol: "circle.dotted",
                 value: blurBinding,
@@ -100,7 +116,7 @@ struct EditorView: View {
                 label: "\(Int(state.blurRadius))",
                 help: "Blur radius"
             )
-        case .zoom:
+        case .zoom?, .magnifier?:
             optionSlider(
                 symbol: "plus.magnifyingglass",
                 value: zoomBinding,
@@ -108,7 +124,7 @@ struct EditorView: View {
                 label: String(format: "%.1f×", state.zoomFactor),
                 help: "Zoom factor"
             )
-        case .spotlight:
+        case .spotlight?:
             Picker("", selection: shapeBinding) {
                 Text("Ellipse").tag(SpotlightShape.ellipse)
                 Text("Rect").tag(SpotlightShape.rectangle)
@@ -161,6 +177,13 @@ struct EditorView: View {
         Binding(
             get: { Double(state.textSize) },
             set: { state.textSize = CGFloat($0) }
+        )
+    }
+
+    private var counterSizeBinding: Binding<Double> {
+        Binding(
+            get: { Double(state.counterSize) },
+            set: { state.counterSize = CGFloat($0) }
         )
     }
 

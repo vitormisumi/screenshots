@@ -5,10 +5,10 @@ import CoreText
 /// Draws annotations in image-pixel space with a top-left origin and y down.
 /// The live canvas and the flattened export use this same renderer.
 ///
-/// Z-order: annotations draw in array order. Blur, erase, spotlight and zoom
-/// redraw the base image (or a dim layer) inside their region, covering
-/// annotations drawn before them; annotations drawn after them stay visible on
-/// top.
+/// Z-order: annotations draw in array order. Blur, erase, spotlight, zoom and
+/// the placed magnifier redraw the base image (or a dim layer) inside their
+/// region, covering annotations drawn before them; annotations drawn after them
+/// stay visible on top.
 enum AnnotationRenderer {
     private static let ciContext = CIContext()
     private static let blurCache = NSCache<NSString, CGImage>()
@@ -24,8 +24,15 @@ enum AnnotationRenderer {
         }
     }
 
-    /// Draws the live magnifier loupe. Never use this for export.
-    static func drawMagnifier(at point: CGPoint, image: CGImage, radius: CGFloat, in context: CGContext) {
+    /// Draws the transient magnifier preview that follows the cursor. Placed
+    /// `.magnifier` annotations use `drawZoom` and do export.
+    static func drawMagnifier(
+        at point: CGPoint,
+        image: CGImage,
+        radius: CGFloat,
+        factor: CGFloat = 2,
+        in context: CGContext
+    ) {
         guard radius > 0 else { return }
         let circle = CGRect(
             x: point.x - radius,
@@ -40,7 +47,11 @@ enum AnnotationRenderer {
         context.clip()
         drawImageUpright(
             image,
-            in: zoomDestinationRect(imageSize: imageSize, lensCenter: point, factor: 2),
+            in: zoomDestinationRect(
+                imageSize: imageSize,
+                lensCenter: point,
+                factor: max(factor, 0.1)
+            ),
             in: context
         )
         context.restoreGState()
@@ -79,10 +90,8 @@ enum AnnotationRenderer {
             drawErase(annotation, imageSize: imageSize, in: context)
         case .spotlight:
             drawSpotlight(annotation, imageSize: imageSize, in: context)
-        case .zoom:
+        case .zoom, .magnifier:
             drawZoom(annotation, image: image, in: context)
-        case .magnifier:
-            break
         }
     }
 
@@ -201,7 +210,7 @@ enum AnnotationRenderer {
         context.setFillColor((annotation.color.usingColorSpace(.sRGB) ?? annotation.color).cgColor)
         context.fillEllipse(in: rect)
 
-        let font = NSFont.systemFont(ofSize: Annotation.counterFontSize, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: annotation.counterFontSize, weight: .semibold)
         guard let numeral = textImage("\(annotation.number)", font: font, color: .white) else { return }
         let numeralSize = CGSize(width: numeral.width, height: numeral.height)
         drawImageUpright(

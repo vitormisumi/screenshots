@@ -839,7 +839,7 @@ final class AnnotationTests: XCTestCase {
     func testCounterGeometryAndHitTest() {
         let counter = Annotation(kind: .counter, points: [CGPoint(x: 50, y: 50)], number: 1)
 
-        XCTAssertEqual(counter.bounds, CGRect(x: 35, y: 35, width: 30, height: 30))
+        XCTAssertEqual(counter.bounds, CGRect(x: 26, y: 26, width: 48, height: 48))
         XCTAssertTrue(counter.hitTest(CGPoint(x: 50, y: 50), tolerance: 0))
         XCTAssertTrue(counter.hitTest(CGPoint(x: 64, y: 50), tolerance: 0))
         XCTAssertFalse(counter.hitTest(CGPoint(x: 90, y: 50), tolerance: 0))
@@ -866,7 +866,7 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testNewToolHandlesAndHitTests() {
-        for kind in [AnnotationKind.blur, .erase, .spotlight, .zoom] {
+        for kind in [AnnotationKind.blur, .erase, .spotlight, .zoom, .magnifier] {
             let annotation = Annotation(
                 kind: kind,
                 points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 60)]
@@ -880,22 +880,26 @@ final class AnnotationTests: XCTestCase {
     func testToolOptionDefaultsAndAnnotationOptions() throws {
         let state = try makeState()
 
-        XCTAssertEqual(state.textSize, 24)
+        XCTAssertEqual(state.textSize, 48)
+        XCTAssertEqual(state.counterSize, 48)
         XCTAssertEqual(state.blurRadius, 12)
         XCTAssertEqual(state.zoomFactor, 2)
         XCTAssertEqual(state.spotlightShape, .ellipse)
 
-        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 24)
+        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 48)
+        XCTAssertEqual(state.makeAnnotation(kind: .counter, at: .zero).fontSize, 48)
         XCTAssertEqual(state.makeAnnotation(kind: .blur, at: .zero).blurRadius, 12)
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 2)
         XCTAssertEqual(state.makeAnnotation(kind: .spotlight, at: .zero).spotlightShape, .ellipse)
 
-        state.textSize = 40
+        state.textSize = 96
+        state.counterSize = 72
         state.blurRadius = 24
         state.zoomFactor = 3
         state.spotlightShape = .rectangle
 
-        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 40)
+        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 96)
+        XCTAssertEqual(state.makeAnnotation(kind: .counter, at: .zero).fontSize, 72)
         XCTAssertEqual(state.makeAnnotation(kind: .blur, at: .zero).blurRadius, 24)
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 3)
         XCTAssertEqual(state.makeAnnotation(kind: .spotlight, at: .zero).spotlightShape, .rectangle)
@@ -906,8 +910,13 @@ final class AnnotationTests: XCTestCase {
 
         state.textSize = 4
         XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 12)
-        state.textSize = 200
-        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 72)
+        state.textSize = 500
+        XCTAssertEqual(state.makeAnnotation(kind: .text, at: .zero).fontSize, 240)
+
+        state.counterSize = 1
+        XCTAssertEqual(state.makeAnnotation(kind: .counter, at: .zero).fontSize, 24)
+        state.counterSize = 200
+        XCTAssertEqual(state.makeAnnotation(kind: .counter, at: .zero).fontSize, 96)
 
         state.blurRadius = 1
         XCTAssertEqual(state.makeAnnotation(kind: .blur, at: .zero).blurRadius, 4)
@@ -916,8 +925,188 @@ final class AnnotationTests: XCTestCase {
 
         state.zoomFactor = 0.5
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 1.5)
+        XCTAssertEqual(state.makeAnnotation(kind: .magnifier, at: .zero).zoomFactor, 1.5)
         state.zoomFactor = 9
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 4)
+        XCTAssertEqual(state.makeAnnotation(kind: .magnifier, at: .zero).zoomFactor, 4)
+    }
+
+    func testSelectingAnAnnotationSyncsTypeSpecificOptionsOnly() throws {
+        let state = try makeState()
+        state.color = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        state.width = 9
+        let chosenColor = state.color
+        let chosenWidth = state.width
+
+        let text = Annotation(
+            kind: .text,
+            points: [.zero],
+            color: .green,
+            lineWidth: 1,
+            fontSize: 120,
+            text: "Hi"
+        )
+        let counter = Annotation(
+            kind: .counter,
+            points: [.zero],
+            lineWidth: 2,
+            fontSize: 72,
+            number: 1
+        )
+        let blur = Annotation(
+            kind: .blur,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            lineWidth: 3,
+            blurRadius: 30
+        )
+        let zoom = Annotation(
+            kind: .zoom,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            lineWidth: 4,
+            zoomFactor: 3.5
+        )
+        let magnifier = Annotation(
+            kind: .magnifier,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            lineWidth: 5,
+            zoomFactor: 1.75
+        )
+        let spotlight = Annotation(
+            kind: .spotlight,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            lineWidth: 6,
+            spotlightShape: .rectangle
+        )
+        let arrow = Annotation(
+            kind: .arrow,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            color: .purple,
+            lineWidth: 7
+        )
+        state.annotations = [text, counter, blur, zoom, magnifier, spotlight, arrow]
+
+        state.selectedAnnotationID = text.id
+        XCTAssertEqual(state.textSize, 120)
+        state.selectedAnnotationID = counter.id
+        XCTAssertEqual(state.counterSize, 72)
+        state.selectedAnnotationID = blur.id
+        XCTAssertEqual(state.blurRadius, 30)
+        state.selectedAnnotationID = zoom.id
+        XCTAssertEqual(state.zoomFactor, 3.5)
+        state.selectedAnnotationID = magnifier.id
+        XCTAssertEqual(state.zoomFactor, 1.75)
+        state.selectedAnnotationID = spotlight.id
+        XCTAssertEqual(state.spotlightShape, .rectangle)
+        state.selectedAnnotationID = arrow.id
+        XCTAssertEqual(state.zoomFactor, 1.75, "unrelated kinds leave options alone")
+
+        XCTAssertEqual(state.color, chosenColor, "selection never syncs colour")
+        XCTAssertEqual(state.width, chosenWidth, "selection never syncs width")
+    }
+
+    func testOptionControlsUpdateTheSelectedAnnotationUndoNeutrally() throws {
+        let state = try makeState()
+        var repaints = 0
+        state.onAnnotationsChanged = { repaints += 1 }
+
+        let text = Annotation(kind: .text, points: [.zero], fontSize: 48, text: "Hi")
+        state.annotations = [text]
+        state.selectedAnnotationID = text.id
+        state.textSize = 200
+        XCTAssertEqual(state.annotations.first?.fontSize, 200)
+        XCTAssertFalse(state.canUndo)
+
+        let counter = Annotation(kind: .counter, points: [.zero], number: 1)
+        state.annotations = [counter]
+        state.selectedAnnotationID = counter.id
+        state.counterSize = 96
+        XCTAssertEqual(state.annotations.first?.fontSize, 96)
+
+        let blur = Annotation(
+            kind: .blur,
+            points: [.zero, CGPoint(x: 10, y: 10)]
+        )
+        state.annotations = [blur]
+        state.selectedAnnotationID = blur.id
+        state.blurRadius = 33
+        XCTAssertEqual(state.annotations.first?.blurRadius, 33)
+
+        let zoom = Annotation(
+            kind: .zoom,
+            points: [.zero, CGPoint(x: 10, y: 10)]
+        )
+        state.annotations = [zoom]
+        state.selectedAnnotationID = zoom.id
+        state.zoomFactor = 3
+        XCTAssertEqual(state.annotations.first?.zoomFactor, 3)
+
+        let magnifier = Annotation(
+            kind: .magnifier,
+            points: [.zero, CGPoint(x: 10, y: 10)]
+        )
+        state.annotations = [magnifier]
+        state.selectedAnnotationID = magnifier.id
+        state.zoomFactor = 1.5
+        XCTAssertEqual(state.annotations.first?.zoomFactor, 1.5)
+
+        let spotlight = Annotation(
+            kind: .spotlight,
+            points: [.zero, CGPoint(x: 10, y: 10)]
+        )
+        state.annotations = [spotlight]
+        state.selectedAnnotationID = spotlight.id
+        state.spotlightShape = .rectangle
+        XCTAssertEqual(state.annotations.first?.spotlightShape, .rectangle)
+
+        XCTAssertFalse(state.canUndo, "option edits stay out of the undo history")
+        XCTAssertGreaterThanOrEqual(repaints, 6)
+    }
+
+    func testTextSizeChangeUpdatesBoundsAndHitTesting() throws {
+        let state = try makeState()
+        let text = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 10, y: 10)],
+            fontSize: 48,
+            text: "Wide"
+        )
+        state.annotations = [text]
+        state.selectedAnnotationID = text.id
+        let small = state.annotations[0].bounds
+
+        state.textSize = 200
+        let large = state.annotations[0].bounds
+
+        XCTAssertGreaterThan(large.width, small.width)
+        XCTAssertGreaterThan(large.height, small.height)
+        XCTAssertTrue(state.annotations[0].hitTest(
+            CGPoint(x: large.maxX - 2, y: large.midY),
+            tolerance: 0
+        ))
+    }
+
+    func testCounterDiameterFollowsTheOptionAndSelection() throws {
+        let state = try makeState()
+        let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))
+        XCTAssertEqual(counter.fontSize, 48)
+        XCTAssertEqual(counter.counterBounds, CGRect(x: 76, y: 76, width: 48, height: 48))
+        XCTAssertEqual(counter.counterFontSize, 26.4, accuracy: 0.001)
+
+        state.add(counter)
+        XCTAssertEqual(state.counterSize, 48)
+        state.counterSize = 96
+
+        let updated = try XCTUnwrap(state.annotations.first)
+        XCTAssertEqual(updated.fontSize, 96)
+        XCTAssertEqual(updated.counterBounds, CGRect(x: 52, y: 52, width: 96, height: 96))
+        XCTAssertEqual(updated.counterFontSize, 52.8, accuracy: 0.001)
+        XCTAssertTrue(updated.hitTest(CGPoint(x: 140, y: 100), tolerance: 0))
+
+        XCTAssertEqual(
+            state.makeAnnotation(kind: .counter, at: CGPoint(x: 10, y: 10)).fontSize,
+            96,
+            "new counters use the selected size"
+        )
     }
 
     func testRulerLabelRoundsImagePixelsAndIgnoresTheViewScale() throws {
@@ -962,7 +1151,7 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testRectToolsUseTheSquareConstraint() {
-        for kind in [AnnotationKind.rectangle, .blur, .erase, .spotlight, .zoom] {
+        for kind in [AnnotationKind.rectangle, .blur, .erase, .spotlight, .zoom, .magnifier] {
             XCTAssertTrue(Annotation(kind: kind).usesSquareConstraint, "\(kind)")
         }
         for kind in [AnnotationKind.line, .arrow, .ruler] {
@@ -999,6 +1188,22 @@ final class AnnotationTests: XCTestCase {
         XCTAssertNil(state.textAnnotation(at: CGPoint(x: 200, y: 200), tolerance: 2))
     }
 
+    func testCounterRendersAtItsStoredDiameter() throws {
+        let state = try makeState(width: 120, height: 120)
+        state.annotations = [Annotation(
+            kind: .counter,
+            points: [CGPoint(x: 60, y: 60)],
+            color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+            fontSize: 80,
+            number: 1
+        )]
+
+        let image = state.render()
+
+        XCTAssertTrue(isRed(pixel(image, x: 30, y: 60)), "80 px badge reaches x=30")
+        XCTAssertGreaterThan(pixel(image, x: 10, y: 60).r, 245, "outside the badge stays white")
+    }
+
     func testCounterDragKeepsBadgeGeometry() {
         let counter = Annotation(
             kind: .counter,
@@ -1008,19 +1213,46 @@ final class AnnotationTests: XCTestCase {
         let moved = counter.moved(by: CGSize(width: 15, height: -10))
         XCTAssertEqual(moved.points, [CGPoint(x: 65, y: 40)])
         XCTAssertEqual(moved.number, 7)
-        XCTAssertEqual(moved.counterBounds.origin, CGPoint(x: 50, y: 25))
+        XCTAssertEqual(moved.counterBounds.origin, CGPoint(x: 41, y: 16))
     }
 
-    func testMagnifierIsNeverAnAnnotationOrExport() throws {
-        let state = try makeState()
-        XCTAssertNil(EditorTool.magnifier.annotationKind)
+    func testMagnifierToolPlacesA160PointLens() throws {
+        let state = try makeState(width: 400, height: 300)
+        XCTAssertEqual(EditorTool.magnifier.annotationKind, .magnifier)
 
-        let before = state.render()
-        state.tool = .magnifier
-        let after = state.render()
-        XCTAssertEqual(after.width, before.width)
-        XCTAssertEqual(after.height, before.height)
-        XCTAssertTrue(state.annotations.isEmpty)
+        let lens = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 150))
+        XCTAssertEqual(lens.kind, .magnifier)
+        XCTAssertEqual(lens.points, [CGPoint(x: 120, y: 70), CGPoint(x: 280, y: 230)])
+        XCTAssertEqual(lens.bounds, CGRect(x: 120, y: 70, width: 160, height: 160))
+        XCTAssertEqual(lens.zoomFactor, 2)
+        XCTAssertEqual(lens.handlePoints.count, 8)
+        XCTAssertTrue(lens.usesSquareConstraint)
+        XCTAssertTrue(lens.hitTest(CGPoint(x: 200, y: 150), tolerance: 0))
+        XCTAssertFalse(lens.hitTest(CGPoint(x: 20, y: 20), tolerance: 0))
+
+        let moved = lens.moved(by: CGSize(width: 10, height: 20))
+        XCTAssertEqual(moved.bounds, CGRect(x: 130, y: 90, width: 160, height: 160))
+        let resized = lens.resized(handleIndex: 4, to: CGPoint(x: 300, y: 260))
+        XCTAssertEqual(resized.bounds, CGRect(x: 120, y: 70, width: 180, height: 190))
+    }
+
+    func testMagnifierAnnotationIsExportedAsALens() throws {
+        let state = try makeState(width: 100, height: 100) { context in
+            context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 44, y: 44, width: 4, height: 4))
+        }
+        state.annotations = [Annotation(
+            kind: .magnifier,
+            points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)],
+            zoomFactor: 2
+        )]
+
+        let image = state.render()
+
+        // Same lens mapping as the zoom test: the red dot appears magnified
+        // inside the circle, and the untouched image stays white outside.
+        XCTAssertTrue(isRed(pixel(image, x: 40, y: 56)))
+        XCTAssertGreaterThan(pixel(image, x: 5, y: 5).r, 245)
     }
 
     func testBlurChangesOnlyItsRegionAndLeavesAnnotationsCrisp() throws {

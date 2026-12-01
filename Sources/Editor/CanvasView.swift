@@ -37,8 +37,9 @@ enum NudgeAcceleration {
     }
 }
 
-/// Live magnifier state: the cursor in image pixels, the base image it samples
-/// and whether the loupe should be drawn. Never part of the annotation list.
+/// Transient magnifier preview: the cursor in image pixels, the base image it
+/// samples and whether the loupe should be drawn. Placed lenses are ordinary
+/// `.magnifier` annotations; this struct never enters the annotation list.
 struct MagnifierState {
     var cursor: CGPoint?
     var image: CGImage
@@ -222,6 +223,7 @@ final class CanvasView: NSView {
                 at: point,
                 image: magnifier.image,
                 radius: 56 / max(layout.scale, 0.0001),
+                factor: state.zoomFactor,
                 in: context
             )
         }
@@ -324,9 +326,9 @@ final class CanvasView: NSView {
         case .counter:
             addCounterAnnotation(at: point)
             return
-        case .magnifier:
-            break
         default:
+            // Includes the magnifier: the live preview keeps following the
+            // cursor while the placed lens is drawn like any rect tool.
             beginDrawing(at: point)
         }
         needsDisplay = true
@@ -491,7 +493,16 @@ final class CanvasView: NSView {
             return
         }
         let bounds = annotation.bounds
-        if annotation.kind == .highlighter {
+        if annotation.kind == .magnifier {
+            // A click (or a sub-4 px drag) places the default lens centred on
+            // the press point; a real drag keeps the drawn rect.
+            if max(bounds.width, bounds.height) < 4 {
+                var updated = annotation
+                let lens = Annotation.magnifierRect(centeredAt: dragOrigin)
+                updated.points = [lens.origin, CGPoint(x: lens.maxX, y: lens.maxY)]
+                state.update(updated)
+            }
+        } else if annotation.kind == .highlighter {
             if annotation.points.count < 2 {
                 state.remove(id: id)
             }

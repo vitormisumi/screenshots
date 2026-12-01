@@ -1,7 +1,7 @@
 import AppKit
 
-/// Every annotation tool in the spec. Magnifier is a live loupe and never an
-/// annotation.
+/// Every annotation tool in the spec. The magnifier is both a transient cursor
+/// loupe and a placed, exported lens annotation.
 enum AnnotationKind: String, CaseIterable, Sendable {
     case arrow
     case line
@@ -43,7 +43,7 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
 
     var annotationKind: AnnotationKind? {
         switch self {
-        case .pointer, .magnifier: return nil
+        case .pointer: return nil
         case .arrow: return .arrow
         case .line: return .line
         case .rectangle: return .rectangle
@@ -55,6 +55,7 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
         case .erase: return .erase
         case .spotlight: return .spotlight
         case .zoom: return .zoom
+        case .magnifier: return .magnifier
         }
     }
 
@@ -117,7 +118,7 @@ struct Annotation: Identifiable, Equatable {
         color: NSColor = .systemRed,
         lineWidth: CGFloat = 4,
         opacity: CGFloat = 1,
-        fontSize: CGFloat = 24,
+        fontSize: CGFloat = 48,
         text: String = "",
         number: Int = 0,
         blurRadius: CGFloat = 12,
@@ -140,8 +141,21 @@ struct Annotation: Identifiable, Equatable {
 
     // MARK: - Geometry
 
-    static let counterDiameter: CGFloat = 30
-    static let counterFontSize: CGFloat = 16
+    /// Default diameter of a placed magnifier lens, in image pixels.
+    static let defaultMagnifierDiameter: CGFloat = 160
+
+    /// The default click-created lens rect, centred on the click point.
+    static func magnifierRect(
+        centeredAt point: CGPoint,
+        diameter: CGFloat = Annotation.defaultMagnifierDiameter
+    ) -> CGRect {
+        CGRect(
+            x: point.x - diameter / 2,
+            y: point.y - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
+    }
 
     /// The annotation's untrimmed bounds in image pixels.
     var bounds: CGRect {
@@ -184,19 +198,20 @@ struct Annotation: Identifiable, Equatable {
         case .counter:
             guard let center = points.first else { return false }
             return hypot(point.x - center.x, point.y - center.y)
-                <= Self.counterDiameter / 2 + tolerance
+                <= counterDiameter / 2 + tolerance
         default:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         }
     }
 
-    /// Resize handles: 8 for rectangle-like tools, 2 endpoints for lines,
-    /// arrows and rulers, none for text, counters or the magnifier.
+    /// Resize handles: 8 for rectangle-like tools (including the placed
+    /// magnifier lens), 2 endpoints for lines, arrows and rulers, none for text
+    /// or counters.
     var handlePoints: [CGPoint] {
         switch kind {
         case .line, .arrow, .ruler:
             return Array(points.prefix(2))
-        case .rectangle, .blur, .erase, .spotlight, .zoom:
+        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier:
             let bounds = bounds
             guard bounds.width > 0 || bounds.height > 0 else { return [] }
             return [
@@ -227,7 +242,7 @@ struct Annotation: Identifiable, Equatable {
             var copy = self
             copy.points[handleIndex] = point
             return copy
-        case .rectangle, .blur, .erase, .spotlight, .zoom:
+        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier:
             guard handleIndex >= 0, handleIndex < 8, points.count >= 2 else { return self }
             let rect = bounds
             var minX = rect.minX
@@ -285,14 +300,24 @@ struct Annotation: Identifiable, Equatable {
         )
     }
 
+    /// Counter diameter is stored in `fontSize` so the option bar and selection
+    /// sync use one size channel. The numeral is about 55% of the badge.
+    var counterDiameter: CGFloat {
+        max(fontSize, 1)
+    }
+
+    var counterFontSize: CGFloat {
+        counterDiameter * 0.55
+    }
+
     var counterBounds: CGRect {
         let center = points.first ?? .zero
-        let radius = Self.counterDiameter / 2
+        let radius = counterDiameter / 2
         return CGRect(
             x: center.x - radius,
             y: center.y - radius,
-            width: Self.counterDiameter,
-            height: Self.counterDiameter
+            width: counterDiameter,
+            height: counterDiameter
         )
     }
 
@@ -339,7 +364,7 @@ struct Annotation: Identifiable, Equatable {
     /// the drag vector to 15°.
     var usesSquareConstraint: Bool {
         switch kind {
-        case .rectangle, .blur, .erase, .spotlight, .zoom: return true
+        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier: return true
         default: return false
         }
     }
