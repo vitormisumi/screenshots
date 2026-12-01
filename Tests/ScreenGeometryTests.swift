@@ -44,18 +44,8 @@ final class ScreenGeometryTests: XCTestCase {
     // MARK: - Retina conversion
 
     func testRetinaOutputPixelsAreDoubleThePoints() {
-        let descriptor = DisplayDescriptor(
-            displayID: 1,
-            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
-            pixelWidth: 3024,
-            pixelHeight: 1964
-        )
-
-        XCTAssertEqual(descriptor.scale, 2, accuracy: 0.0001)
         XCTAssertEqual(ScreenGeometry.pixelValue(1512, scale: 2), 3024)
         XCTAssertEqual(ScreenGeometry.pixelValue(982, scale: 2), 1964)
-        XCTAssertEqual(ScreenGeometry.pixelValue(descriptor.frame.width, scale: descriptor.scale), 3024)
-        XCTAssertEqual(ScreenGeometry.pixelValue(descriptor.frame.height, scale: descriptor.scale), 1964)
     }
 
     func testPixelValueNeverReturnsZero() {
@@ -63,21 +53,9 @@ final class ScreenGeometryTests: XCTestCase {
         XCTAssertEqual(ScreenGeometry.pixelValue(100, scale: 0), 1)
     }
 
-    func testNonRetinaScaleIsOne() {
-        let display = DisplayDescriptor(
-            displayID: 2,
-            frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
-            pixelWidth: 2560,
-            pixelHeight: 1440
-        )
-
-        XCTAssertEqual(display.scale, 1, accuracy: 0.0001)
-    }
-
-    func testZeroWidthFrameFallsBackToOne() {
-        let degenerate = DisplayDescriptor(displayID: 9, frame: .zero, pixelWidth: 0, pixelHeight: 0)
-
-        XCTAssertEqual(degenerate.scale, 1, accuracy: 0.0001)
+    func testNonRetinaPixelValueKeepsPoints() {
+        XCTAssertEqual(ScreenGeometry.pixelValue(2560, scale: 1), 2560)
+        XCTAssertEqual(ScreenGeometry.pixelValue(1440, scale: 1), 1440)
     }
 
     // MARK: - Pixel rect

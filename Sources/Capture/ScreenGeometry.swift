@@ -10,28 +10,6 @@ struct ScreenFrame: Equatable {
     let frame: CGRect
 }
 
-/// A display's geometry in AppKit points and device pixels. Constructed with
-/// explicit pixel dimensions: `SCDisplay.width/height` are points, not pixels.
-struct DisplayDescriptor: Equatable {
-    let displayID: CGDirectDisplayID
-    let frame: CGRect
-    let pixelWidth: Int
-    let pixelHeight: Int
-
-    init(displayID: CGDirectDisplayID, frame: CGRect, pixelWidth: Int, pixelHeight: Int) {
-        self.displayID = displayID
-        self.frame = frame
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-    }
-
-    /// Device pixels per AppKit point (2 on Retina displays).
-    var scale: CGFloat {
-        guard frame.width > 0 else { return 1 }
-        return CGFloat(pixelWidth) / frame.width
-    }
-}
-
 enum ScreenGeometry {
     /// The display whose AppKit frame contains `point`, or `fallback` when no
     /// screen contains it.
