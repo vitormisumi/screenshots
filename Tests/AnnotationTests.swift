@@ -469,7 +469,7 @@ final class AnnotationTests: XCTestCase {
 
         XCTAssertEqual(state.annotations[0].color, custom)
         XCTAssertEqual(state.annotations[0].lineWidth, 6)
-        XCTAssertEqual(state.width, 18, "the highlighter default is kept for the next annotation")
+        XCTAssertEqual(state.width, 6, "a custom width survives the tool switch")
     }
 
     func testNudgeBurstTracksDirectionAndRepeats() {
@@ -595,6 +595,53 @@ final class AnnotationTests: XCTestCase {
         state.tool = .arrow
         XCTAssertEqual(state.color, EditorState.defaultStrokeColor)
         XCTAssertEqual(state.width, 4)
+    }
+
+    func testChosenWidthSurvivesToolSwitches() throws {
+        let state = try makeState()
+        state.width = 12
+
+        state.tool = .arrow
+        XCTAssertEqual(state.width, 12)
+        state.tool = .rectangle
+        XCTAssertEqual(state.width, 12)
+        state.tool = .highlighter
+        XCTAssertEqual(state.width, 12)
+        XCTAssertEqual(state.color, EditorState.highlighterColor, "colour still follows its own defaults")
+    }
+
+    func testCustomColourAndWidthPersistIndependently() throws {
+        let state = try makeState()
+        let blue = NSColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+        state.color = blue
+        state.width = 9
+
+        state.tool = .highlighter
+        XCTAssertEqual(state.color, blue)
+        XCTAssertEqual(state.width, 9)
+
+        state.tool = .rectangle
+        XCTAssertEqual(state.color, blue)
+        XCTAssertEqual(state.width, 9)
+    }
+
+    func testWidthChoiceDoesNotLockColour() throws {
+        let state = try makeState()
+        state.width = 9
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.color, EditorState.highlighterColor)
+        XCTAssertEqual(state.width, 9)
+    }
+
+    func testColourChoiceDoesNotLockWidth() throws {
+        let state = try makeState()
+        state.color = NSColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.width, 18)
     }
 
     // MARK: - Renderer

@@ -34,6 +34,8 @@ final class EditorState {
             applyToolDefaults()
         }
     }
+    /// A user-chosen colour survives tool switches; tool defaults only apply
+    /// while no custom colour exists.
     var color: NSColor {
         didSet {
             guard !isApplyingToolDefaults else { return }
@@ -41,9 +43,12 @@ final class EditorState {
             applyColorToSelection()
         }
     }
+    /// A user-chosen thickness survives tool switches and selection changes;
+    /// tool defaults only apply while no custom width exists.
     var width: CGFloat = 4 {
         didSet {
             guard !isApplyingToolDefaults else { return }
+            hasCustomWidth = true
             applyWidthToSelection()
         }
     }
@@ -53,6 +58,7 @@ final class EditorState {
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
     @ObservationIgnored private var isApplyingToolDefaults = false
     @ObservationIgnored private var hasCustomColor = false
+    @ObservationIgnored private var hasCustomWidth = false
     @ObservationIgnored private var pendingStyleSnapshot = false
 
     init(image: CGImage) {
@@ -290,12 +296,16 @@ final class EditorState {
             if !hasCustomColor {
                 color = Self.defaultStrokeColor
             }
-            width = 4
+            if !hasCustomWidth {
+                width = 4
+            }
         case .highlighter:
             if !hasCustomColor {
                 color = Self.highlighterColor
             }
-            width = 18
+            if !hasCustomWidth {
+                width = 18
+            }
         }
     }
 }
