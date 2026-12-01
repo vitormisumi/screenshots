@@ -176,10 +176,6 @@ final class SettingsStore {
 
     /// Restores every setting to its spec default and removes the stored values.
     func reset() {
-        for key in Key.allCases {
-            defaults.removeObject(forKey: key.rawValue)
-        }
-
         afterCaptureAction = Self.defaultAfterCaptureAction
         saveDirectoryPath = Self.defaultSaveDirectory.path
         filenameTemplate = Self.defaultFilenameTemplate
@@ -190,6 +186,13 @@ final class SettingsStore {
         hotkeyWindow = .windowDefault
         launchAtLogin = false
         hasShownHotkeyConflictNotice = false
+
+        // Assigning above runs each `didSet`, so remove the keys afterwards to
+        // leave the defaults domain empty: the live store shows the defaults and
+        // future default changes still reach a user who reset.
+        for key in Key.allCases {
+            defaults.removeObject(forKey: key.rawValue)
+        }
     }
 
     // MARK: - Storage helpers

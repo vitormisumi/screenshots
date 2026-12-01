@@ -133,9 +133,33 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.hotkeyConfigs[.window], HotkeyConfig(keyCode: 20, modifiers: 768))
 
         let reloaded = SettingsStore(defaults: defaults)
-        XCTAssertEqual(reloaded.hotkeyConfigs[.window], HotkeyConfig(keyCode: 20, modifiers: 768))
+
         XCTAssertEqual(reloaded.afterCaptureAction, .edit)
+        XCTAssertEqual(reloaded.saveDirectory.path, Self.expectedDesktopPath)
+        XCTAssertEqual(reloaded.filenameTemplate, "Screenshot {yyyy}-{MM}-{dd} at {HH}.{mm}.{ss}")
+        XCTAssertEqual(reloaded.windowBackground, .transparent)
+        XCTAssertEqual(reloaded.solidBackgroundColorHex, "#FFFFFF")
         XCTAssertFalse(reloaded.launchAtLogin)
+        XCTAssertFalse(reloaded.hasShownHotkeyConflictNotice)
+        XCTAssertEqual(reloaded.hotkeyConfigs[.screen], HotkeyConfig(keyCode: 18, modifiers: 768))
+        XCTAssertEqual(reloaded.hotkeyConfigs[.area], HotkeyConfig(keyCode: 19, modifiers: 768))
+        XCTAssertEqual(reloaded.hotkeyConfigs[.window], HotkeyConfig(keyCode: 20, modifiers: 768))
+
+        for key in SettingsStore.Key.allCases {
+            XCTAssertNil(defaults.object(forKey: key.rawValue), "reset left \(key.rawValue) stored")
+        }
+    }
+
+    // MARK: - Corrupted storage
+
+    func testCorruptedStoredValuesFallBackToDefaults() {
+        defaults.set("garbage", forKey: "windowBackground")
+        defaults.set(Data("x".utf8), forKey: "hotkeyScreen")
+
+        let store = SettingsStore(defaults: defaults)
+
+        XCTAssertEqual(store.windowBackground, .transparent)
+        XCTAssertEqual(store.hotkeyScreen, .screenDefault)
     }
 
     // MARK: - Codable
@@ -149,8 +173,16 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(decoded, config)
     }
 
-    func testCaptureKindCoversThreeModes() {
-        XCTAssertEqual(Set(CaptureKind.allCases), [.screen, .area, .window])
+    func testHotkeyDefaultsPerCaptureKind() {
+        XCTAssertEqual(HotkeyConfig.defaultValue(for: .screen), HotkeyConfig(keyCode: 18, modifiers: 768))
+        XCTAssertEqual(HotkeyConfig.defaultValue(for: .area), HotkeyConfig(keyCode: 19, modifiers: 768))
+        XCTAssertEqual(HotkeyConfig.defaultValue(for: .window), HotkeyConfig(keyCode: 20, modifiers: 768))
+    }
+
+    func testCaptureKindRawValues() {
+        XCTAssertEqual(CaptureKind.screen.rawValue, "screen")
+        XCTAssertEqual(CaptureKind.area.rawValue, "area")
+        XCTAssertEqual(CaptureKind.window.rawValue, "window")
     }
 
     private static var expectedDesktopPath: String {

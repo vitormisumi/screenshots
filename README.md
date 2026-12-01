@@ -24,6 +24,9 @@ make install   # install to /Applications/Screenshots.app and launch it
 when one exists, and falls back to ad-hoc signing otherwise. See
 `scripts/setup-signing.sh` for the optional stable identity.
 
+`make test` first quits a running Screenshots, because the hosted test runner
+cannot launch while another instance of the app is running.
+
 ## Permissions
 
 Screen Recording access is requested on the first capture. Because ad-hoc
