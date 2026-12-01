@@ -87,7 +87,8 @@ shortcut → permission → capture → history.insert → after-capture action
   `captureResolution = .best`.
 - **Area**: a transparent, dimmed live overlay with a crosshair. Click and drag
   to define the rectangle (direction agnostic); the selection is punched clear
-  with a 1 px accent border and a live "W × H" badge. There are no handles and no
+  with a 1 px accent border and a live "W × H" badge computed with the display
+  filter's `pointPixelScale`. There are no handles and no
   move/resize after release. `Esc` cancels; a release smaller than 4×4 px cancels.
   On release, capture the display with ScreenCaptureKit and crop at the scale
   derived from the captured image
@@ -111,8 +112,8 @@ shortcut → permission → capture → history.insert → after-capture action
 
 ### 3. Window capture background
 
-Composition happens in pixel space at display scale after the window bitmap is
-captured (no system shadow):
+Composition happens in pixel space at the window filter's `pointPixelScale`
+after the window bitmap is captured (no system shadow):
 
 | Mode | Margin | Shadow | Background | Corners |
 | --- | --- | --- | --- | --- |

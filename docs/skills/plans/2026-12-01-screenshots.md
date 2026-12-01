@@ -194,12 +194,15 @@ composes onto transparent/solid/trim backgrounds.
 - Consumes: `ScreenCaptureService`, `ScreenGeometry`, `SettingsStore.windowBackground`
   and `solidBackgroundColor`.
 - Produces:
-  - `AreaSelectionController.select(on screen: NSScreen) async -> CGRect?`
-    (display-local points; nil = cancelled).
+  - `AreaSelectionController.select(on screen: NSScreen, pixelScale: CGFloat)
+    async -> CGRect?` (display-local points; nil = cancelled).
   - `WindowSelectionController.select(on screen: NSScreen, content:
     SCShareableContent) async -> SCWindow?`.
+  - `ScreenCaptureService.capture(display:in:) -> CapturedDisplay`,
+    `capture(window:) -> CapturedWindow` (image + window-filter
+    `pointPixelScale`), `pointPixelScale(for:in:)`.
   - `WindowComposer.compose(window: CGImage, mode: WindowBackground, color:
-    NSColor, scale: CGFloat) -> CGImage`.
+    NSColor, scale: CGFloat, cornerRadius: CGFloat) -> CGImage`.
   - `CaptureCoordinator.beginScreen() / beginArea() / beginWindow()`,
     `isCapturing`.
 
@@ -207,9 +210,10 @@ composes onto transparent/solid/trim backgrounds.
 
 1. Area overlay: transparent borderless panel covering the target display with
    a 45% black dim and a crosshair; mouse-down starts the selection, drag
-   updates the clear hole, accent border and "W × H" badge; release accepts,
-   `Esc` cancels, < 4×4 px cancels. No handles, no move after release. (manual:
-   drag in all four directions, cancel, tiny selection)
+   updates the clear hole, accent border and "W × H" badge (display filter
+   pixel scale); release accepts, `Esc` cancels, < 4×4 px cancels. No handles,
+   no move after release. (manual: drag in all four directions, cancel, tiny
+   selection)
 2. After release, order the overlay out, wait one run-loop turn, capture the
    display excluding own windows, crop with `ScreenGeometry.pixelRect`, HUD
    "Copied" (temporary path). (manual: cropped dimensions and content)
