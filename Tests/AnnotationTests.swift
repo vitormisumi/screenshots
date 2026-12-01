@@ -801,7 +801,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.annotations.first?.text, "Hi")
     }
 
-    func testCounterNumbersNeverReuseAfterDelete() throws {
+    func testCounterNumberIsReusedAfterDelete() throws {
         let state = try makeState()
         let first = state.makeAnnotation(kind: .counter, at: CGPoint(x: 20, y: 20))
         state.add(first)
@@ -814,11 +814,24 @@ final class AnnotationTests: XCTestCase {
         let third = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 20))
         state.add(third)
 
-        XCTAssertEqual(third.number, 3)
-        XCTAssertEqual(state.annotations.filter { $0.kind == .counter }.map(\.number), [1, 3])
+        XCTAssertEqual(third.number, 2, "the highest deleted number is reused")
+        XCTAssertEqual(state.annotations.filter { $0.kind == .counter }.map(\.number), [1, 2])
+
+        state.selectedAnnotationID = first.id
+        state.deleteSelected() // removes counter 1
+        state.selectedAnnotationID = third.id
+        state.deleteSelected() // removes counter 2
+        XCTAssertTrue(
+            state.annotations.filter { $0.kind == .counter }.isEmpty,
+            "no counter remains"
+        )
+        let fourth = state.makeAnnotation(kind: .counter, at: CGPoint(x: 140, y: 20))
+        state.add(fourth)
+
+        XCTAssertEqual(fourth.number, 1, "numbering restarts at 1 with no counters left")
     }
 
-    func testCounterNumberAdvancesAfterUndo() throws {
+    func testCounterNumberIsReusedAfterUndo() throws {
         let state = try makeState()
         state.beginGesture()
         let first = state.makeAnnotation(kind: .counter, at: CGPoint(x: 20, y: 20))
@@ -833,7 +846,22 @@ final class AnnotationTests: XCTestCase {
         let second = state.makeAnnotation(kind: .counter, at: CGPoint(x: 60, y: 20))
         state.add(second)
         state.endGesture()
-        XCTAssertEqual(second.number, 2, "an undone counter number is not reused")
+        XCTAssertEqual(second.number, 1, "an undone counter number is reused")
+
+        state.beginGesture()
+        let third = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 20))
+        state.add(third)
+        state.endGesture()
+        XCTAssertEqual(third.number, 2)
+
+        state.undo() // removes counter 2, leaves [1]
+        XCTAssertEqual(state.annotations.map(\.number), [1])
+
+        state.beginGesture()
+        let fourth = state.makeAnnotation(kind: .counter, at: CGPoint(x: 140, y: 20))
+        state.add(fourth)
+        state.endGesture()
+        XCTAssertEqual(fourth.number, 2, "undoing the highest counter reuses its number")
     }
 
     func testCounterGeometryAndHitTest() {

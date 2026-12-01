@@ -97,8 +97,6 @@ final class EditorState {
         }
     }
 
-    @ObservationIgnored private var counterSerial = 0
-
     @ObservationIgnored private var undoStack: [[Annotation]] = []
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
@@ -257,13 +255,16 @@ final class EditorState {
         }
     }
 
+    /// The next counter number, derived at creation time from the counters
+    /// currently in `annotations`: one past the highest remaining number, or 1
+    /// when none remain. Deleting or undoing a counter therefore makes its
+    /// number available again.
     private func nextCounterNumber() -> Int {
         let existing = annotations
             .filter { $0.kind == .counter }
             .map(\.number)
             .max() ?? 0
-        counterSerial = max(counterSerial, existing) + 1
-        return counterSerial
+        return existing + 1
     }
 
     func add(_ annotation: Annotation) {
