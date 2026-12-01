@@ -446,6 +446,58 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.width, 18, "the highlighter default is kept for the next annotation")
     }
 
+    func testNudgeBurstTracksDirectionAndRepeats() {
+        var burst = NudgeBurst()
+
+        XCTAssertEqual(burst.advance(dx: 1, dy: 0, isRepeat: false), 0, "initial press")
+        XCTAssertEqual(burst.advance(dx: 1, dy: 0, isRepeat: true), 1)
+        XCTAssertEqual(burst.advance(dx: 1, dy: 0, isRepeat: true), 2)
+        XCTAssertEqual(burst.advance(dx: 0, dy: 1, isRepeat: true), 0, "direction change")
+        XCTAssertEqual(burst.advance(dx: 0, dy: 1, isRepeat: true), 1)
+        XCTAssertEqual(burst.advance(dx: 0, dy: 1, isRepeat: false), 0, "non-repeat press")
+        burst.reset()
+        XCTAssertEqual(burst.advance(dx: -1, dy: 0, isRepeat: true), 0, "after the burst pause")
+    }
+
+    func testStyleChangesNotifyTheCanvas() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [rectangle]
+        state.selectedAnnotationID = rectangle.id
+
+        var notifications = 0
+        state.onAnnotationsChanged = { notifications += 1 }
+
+        state.color = NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+        XCTAssertEqual(notifications, 1)
+        state.width = 11
+        XCTAssertEqual(notifications, 2)
+    }
+
+    func testStyleEditDuringANudgeBurstSurvivesUndo() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.beginGesture()
+        state.add(rectangle)
+        state.endGesture()
+        state.selectedAnnotationID = rectangle.id
+
+        state.beginGesture()
+        state.nudgeSelected(by: CGSize(width: 1, height: 0))
+        let nudgedPoints = state.annotations[0].points
+        let newColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1)
+
+        state.color = newColor
+
+        XCTAssertEqual(state.annotations[0].color, newColor)
+        XCTAssertEqual(state.annotations[0].points, nudgedPoints)
+
+        // Undo reverts the nudge geometry but keeps the style edit.
+        state.undo()
+        XCTAssertEqual(state.annotations[0].points, rectangle.points)
+        XCTAssertEqual(state.annotations[0].color, newColor)
+    }
+
     // MARK: - Renderer
 
     func testRenderPreservesImageSize() throws {

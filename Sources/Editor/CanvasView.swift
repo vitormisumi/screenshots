@@ -1,5 +1,29 @@
 import AppKit
 
+/// Arrow-key repeat bookkeeping: a direction change, a non-repeat press or a
+/// burst reset returns the repeat count to zero.
+struct NudgeBurst {
+    private(set) var direction: CGPoint?
+    private(set) var repeatCount = 0
+
+    /// Returns the repeat count used by `NudgeAcceleration.step`.
+    mutating func advance(dx: CGFloat, dy: CGFloat, isRepeat: Bool) -> Int {
+        let sameDirection = direction.map { $0.x == dx && $0.y == dy } ?? false
+        if isRepeat && sameDirection {
+            repeatCount += 1
+        } else {
+            repeatCount = 0
+        }
+        direction = CGPoint(x: dx, y: dy)
+        return repeatCount
+    }
+
+    mutating func reset() {
+        direction = nil
+        repeatCount = 0
+    }
+}
+
 /// Arrow-key hold-to-accelerate steps, in image pixels.
 enum NudgeAcceleration {
     static let steps: [CGFloat] = [1, 2, 3, 5, 8, 12, 16, 20]
@@ -37,14 +61,18 @@ final class CanvasView: NSView {
     private var currentAnnotationID: UUID?
     private var nudgeGestureActive = false
     private var nudgeEndWorkItem: DispatchWorkItem?
-    private var nudgeDirection: CGPoint?
-    private var nudgeRepeatCount = 0
+    private var nudgeBurst = NudgeBurst()
     private var trackingArea: NSTrackingArea?
     private var keyMonitor: Any?
 
     init(state: EditorState) {
         self.state = state
         super.init(frame: .zero)
+        state.onAnnotationsChanged = { [weak self] in
+            guard let self else { return }
+            self.needsDisplay = true
+            self.window?.invalidateCursorRects(for: self)
+        }
     }
 
     @available(*, unavailable)
@@ -506,42 +534,34 @@ final class CanvasView: NSView {
         nudgeEndWorkItem?.cancel()
         nudgeEndWorkItem = nil
         nudgeGestureActive = false
-        nudgeDirection = nil
-        nudgeRepeatCount = 0
+        nudgeBurst.reset()
         state.endGesture()
     }
 
     private func nudge(dx: CGFloat, dy: CGFloat, shift: Bool, isRepeat: Bool) {
         guard state.selectedAnnotation != nil else { return }
 
-        let sameDirection = nudgeDirection.map { $0.x == dx && $0.y == dy } ?? false
-        if isRepeat && sameDirection {
-            nudgeRepeatCount += 1
-        } else {
-            nudgeRepeatCount = 0
-        }
-        nudgeDirection = CGPoint(x: dx, y: dy)
-
-        if !nudgeGestureActive {
+        let repeatCount = nudgeBurst.advance(dx: dx, dy: dy, isRepeat: isRepeat)
+        if !nudgeGestureActive || !state.isGestureActive {
             nudgeGestureActive = true
             state.beginGesture()
         }
-        let step = NudgeAcceleration.step(repeatCount: nudgeRepeatCount, shift: shift)
+        let step = NudgeAcceleration.step(repeatCount: repeatCount, shift: shift)
         state.nudgeSelected(by: CGSize(width: dx * step, height: dy * step))
 
         nudgeEndWorkItem?.cancel()
+        let deadline = max(0.6, NSEvent.keyRepeatDelay + 0.25)
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.state.endGesture()
                 self.nudgeGestureActive = false
-                self.nudgeDirection = nil
-                self.nudgeRepeatCount = 0
+                self.nudgeBurst.reset()
                 self.nudgeEndWorkItem = nil
             }
         }
         nudgeEndWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadline, execute: work)
     }
 
     // MARK: - Cursors

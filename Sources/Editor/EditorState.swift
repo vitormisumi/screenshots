@@ -21,6 +21,10 @@ final class EditorState {
         }
     }
 
+    /// Called after annotation-only style edits so the AppKit canvas repaints
+    /// without making SwiftUI re-render on every colour/slider event.
+    @ObservationIgnored var onAnnotationsChanged: (() -> Void)?
+
     var tool: EditorTool = .pointer {
         didSet {
             // Re-clicking the current tool must not wipe custom options.
@@ -216,6 +220,8 @@ final class EditorState {
 
     // MARK: - Tool defaults
 
+    var isGestureActive: Bool { gestureSnapshot != nil }
+
     /// Colour changes apply only to the selected annotation's colour; width is
     /// left alone. Style edits stay out of undo: a colour-panel or slider drag
     /// would otherwise flood the history.
@@ -224,7 +230,13 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
+        let pushedSnapshot = endOpenGestureForStyleEdit()
         annotations[index].color = color
+        if pushedSnapshot,
+           let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
+            undoStack[undoStack.count - 1][snapshotIndex].color = color
+        }
+        onAnnotationsChanged?()
     }
 
     /// Width changes apply only to the selected annotation's width.
@@ -233,7 +245,22 @@ final class EditorState {
               let index = annotations.firstIndex(where: { $0.id == id }) else {
             return
         }
+        let pushedSnapshot = endOpenGestureForStyleEdit()
         annotations[index].lineWidth = width
+        if pushedSnapshot,
+           let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
+            undoStack[undoStack.count - 1][snapshotIndex].lineWidth = width
+        }
+        onAnnotationsChanged?()
+    }
+
+    /// A style edit during an open nudge burst closes that gesture first so the
+    /// style is not folded into the nudge's history entry.
+    private func endOpenGestureForStyleEdit() -> Bool {
+        guard gestureSnapshot != nil else { return false }
+        let before = undoStack.count
+        endGesture()
+        return undoStack.count > before
     }
 
     /// Selection drives the controls; the synced values must not be written back
