@@ -133,9 +133,9 @@ this task triggers from the menu.
     `pointPixelScale`).
   - `ScreenGeometry`: `ScreenFrame` (display id + AppKit frame),
     `screenID(for:in:)`, `display(for point: CGPoint, in screens: [NSScreen],
-    displays: [SCDisplay]) -> (SCDisplay, NSScreen)?`, `pixelRect(_ rect:
-    CGRect, displayHeight: CGFloat, scale: CGFloat) -> CGRect`, and a clamped
-    crop helper.
+    displays: [SCDisplay]) -> (SCDisplay, NSScreen)?`, `pixelValue(_:scale:)`,
+    `pixelRect(_ rect: CGRect, displayHeight: CGFloat, scale: CGFloat) -> CGRect`,
+    and a clamped crop helper.
   - `Permissions`: `screenRecordingDeniedAlert()` with Open System Settings.
   - `HUDPanel.show(_ text: String)`.
   - `ImageIO`: `pngData(_:)`, `sRGB(_:)`.
