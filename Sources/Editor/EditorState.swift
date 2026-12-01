@@ -32,6 +32,10 @@ final class EditorState {
     /// text gesture, or the later commit would lose its undo snapshot.
     @ObservationIgnored var isInlineTextEditing = false
 
+    /// Called when a style edit lands while inline text is open so the field
+    /// can adopt the new font size or colour without changing commit behaviour.
+    @ObservationIgnored var onInlineTextStyleChanged: (() -> Void)?
+
     var tool: EditorTool = .pointer {
         didSet {
             // Re-clicking the current tool must not wipe custom options.
@@ -434,6 +438,9 @@ final class EditorState {
         guard selectedAnnotation?.kind == .text else { return }
         let size = min(max(textSize, 12), 240)
         applyOptionToSelection { $0.fontSize = size }
+        if isInlineTextEditing {
+            onInlineTextStyleChanged?()
+        }
     }
 
     private func applyCounterSizeToSelection() {
@@ -479,6 +486,9 @@ final class EditorState {
             undoStack[undoStack.count - 1][snapshotIndex].color = color
         }
         onAnnotationsChanged?()
+        if isInlineTextEditing {
+            onInlineTextStyleChanged?()
+        }
     }
 
     /// Width changes apply only to the selected annotation's width.

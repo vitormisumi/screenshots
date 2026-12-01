@@ -74,10 +74,30 @@ struct EditorView: View {
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 
-    /// A selected annotation drives the type-specific control; otherwise the
-    /// active tool does.
+    /// A selected annotation drives the type-specific control only when its
+    /// kind has one; otherwise fall back to the active tool. Selecting an arrow
+    /// and then pressing T still shows the text-size control.
     private var optionKind: AnnotationKind? {
-        state.selectedAnnotation?.kind ?? state.tool.annotationKind
+        Self.preferredOptionKind(
+            selected: state.selectedAnnotation?.kind,
+            tool: state.tool.annotationKind
+        )
+    }
+
+    static func preferredOptionKind(
+        selected: AnnotationKind?,
+        tool: AnnotationKind?
+    ) -> AnnotationKind? {
+        let supported: Set<AnnotationKind> = [
+            .text, .counter, .blur, .zoom, .magnifier, .spotlight,
+        ]
+        if let selected, supported.contains(selected) {
+            return selected
+        }
+        if let tool, supported.contains(tool) {
+            return tool
+        }
+        return nil
     }
 
     private var hasToolOptions: Bool {

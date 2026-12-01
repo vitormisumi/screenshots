@@ -1085,6 +1085,40 @@ final class AnnotationTests: XCTestCase {
         ))
     }
 
+    func testOptionContextFallsBackToTheToolWhenSelectionHasNoControl() {
+        XCTAssertEqual(EditorView.preferredOptionKind(selected: .arrow, tool: .text), .text)
+        XCTAssertEqual(EditorView.preferredOptionKind(selected: .rectangle, tool: .counter), .counter)
+        XCTAssertEqual(EditorView.preferredOptionKind(selected: .text, tool: .arrow), .text)
+        XCTAssertEqual(EditorView.preferredOptionKind(selected: .spotlight, tool: .blur), .spotlight)
+        XCTAssertEqual(EditorView.preferredOptionKind(selected: nil, tool: .magnifier), .magnifier)
+        XCTAssertNil(EditorView.preferredOptionKind(selected: .arrow, tool: .arrow))
+        XCTAssertNil(EditorView.preferredOptionKind(selected: .erase, tool: nil))
+        XCTAssertNil(EditorView.preferredOptionKind(selected: nil, tool: nil))
+    }
+
+    func testTextSizeChangeNotifiesAnOpenInlineEditor() throws {
+        let state = try makeState()
+        let text = Annotation(kind: .text, points: [.zero], fontSize: 48, text: "Hi")
+        state.annotations = [text]
+        state.selectedAnnotationID = text.id
+
+        var notifications = 0
+        state.onInlineTextStyleChanged = { notifications += 1 }
+
+        state.textSize = 120
+        XCTAssertEqual(state.annotations.first?.fontSize, 120)
+        XCTAssertEqual(notifications, 0, "no refresh without an open field")
+
+        state.isInlineTextEditing = true
+        state.textSize = 160
+        XCTAssertEqual(state.annotations.first?.fontSize, 160)
+        XCTAssertEqual(notifications, 1)
+
+        state.color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+        XCTAssertEqual(notifications, 2, "colour changes refresh the field too")
+        XCTAssertFalse(state.canUndo, "option edits stay undo-neutral")
+    }
+
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
         let state = try makeState()
         let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))
@@ -1234,6 +1268,24 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(moved.bounds, CGRect(x: 130, y: 90, width: 160, height: 160))
         let resized = lens.resized(handleIndex: 4, to: CGPoint(x: 300, y: 260))
         XCTAssertEqual(resized.bounds, CGRect(x: 120, y: 70, width: 180, height: 190))
+    }
+
+    func testMagnifierTinyDragFallsBackByTheShortestSide() {
+        XCTAssertTrue(CanvasView.shouldUseDefaultMagnifierRect(
+            for: CGRect(x: 0, y: 0, width: 200, height: 2)
+        ))
+        XCTAssertTrue(CanvasView.shouldUseDefaultMagnifierRect(
+            for: CGRect(x: 0, y: 0, width: 2, height: 200)
+        ))
+        XCTAssertTrue(CanvasView.shouldUseDefaultMagnifierRect(
+            for: CGRect(x: 0, y: 0, width: 3.9, height: 200)
+        ))
+        XCTAssertFalse(CanvasView.shouldUseDefaultMagnifierRect(
+            for: CGRect(x: 0, y: 0, width: 4, height: 200)
+        ))
+        XCTAssertFalse(CanvasView.shouldUseDefaultMagnifierRect(
+            for: CGRect(x: 0, y: 0, width: 160, height: 160)
+        ))
     }
 
     func testMagnifierAnnotationIsExportedAsALens() throws {

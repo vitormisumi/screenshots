@@ -84,6 +84,9 @@ final class CanvasView: NSView {
             self.needsDisplay = true
             self.window?.invalidateCursorRects(for: self)
         }
+        state.onInlineTextStyleChanged = { [weak self] in
+            self?.syncInlineTextEditorStyle()
+        }
     }
 
     @available(*, unavailable)
@@ -487,6 +490,12 @@ final class CanvasView: NSView {
         state.update(updated)
     }
 
+    /// Uses the shortest side so a 200×2 drag cannot leave an invisible 2 px
+    /// circle; the fallback is the default 160 px lens.
+    static func shouldUseDefaultMagnifierRect(for bounds: CGRect) -> Bool {
+        min(bounds.width, bounds.height) < 4
+    }
+
     private func finalizeDrawing() {
         guard let id = currentAnnotationID,
               let annotation = state.annotations.first(where: { $0.id == id }) else {
@@ -494,9 +503,10 @@ final class CanvasView: NSView {
         }
         let bounds = annotation.bounds
         if annotation.kind == .magnifier {
-            // A click (or a sub-4 px drag) places the default lens centred on
-            // the press point; a real drag keeps the drawn rect.
-            if max(bounds.width, bounds.height) < 4 {
+            // A click (or a drag whose inscribed circle is sub-4 px) places the
+            // default lens centred on the press point; a real drag keeps the
+            // drawn rect.
+            if Self.shouldUseDefaultMagnifierRect(for: bounds) {
                 var updated = annotation
                 let lens = Annotation.magnifierRect(centeredAt: dragOrigin)
                 updated.points = [lens.origin, CGPoint(x: lens.maxX, y: lens.maxY)]
@@ -557,6 +567,19 @@ final class CanvasView: NSView {
             }
         )
         needsDisplay = true
+    }
+
+    /// Keeps the open field in step with the selected text's font size and
+    /// colour; the commit path is unchanged.
+    private func syncInlineTextEditorStyle() {
+        guard state.isInlineTextEditing,
+              let id = editingTextID,
+              let annotation = state.annotations.first(where: { $0.id == id }) else {
+            return
+        }
+        let scale = max(layout.scale, 0.0001)
+        let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
+        textOverlay.update(font: font, color: annotation.color)
     }
 
     /// One undo step per commit. Cancelling a new, empty annotation removes it;
