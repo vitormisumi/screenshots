@@ -861,6 +861,7 @@ final class AnnotationTests: XCTestCase {
         let fourth = state.makeAnnotation(kind: .counter, at: CGPoint(x: 140, y: 20))
         state.add(fourth)
         state.endGesture()
+        XCTAssertFalse(state.canRedo, "placing a counter clears the redo that held the higher number")
         XCTAssertEqual(fourth.number, 2, "undoing the highest counter reuses its number")
     }
 
