@@ -364,8 +364,18 @@ final class CanvasView: NSView {
         dragMode = .none
         originalAnnotation = nil
         currentAnnotationID = nil
-        state.endGesture()
+        // An open inline text editor owns its gesture until it commits or
+        // cancels; closing it here would drop the commit's undo snapshot.
+        if Self.shouldEndGestureOnMouseUp(editingTextID: editingTextID) {
+            state.endGesture()
+        }
         needsDisplay = true
+    }
+
+    /// Drawing and move gestures end on mouse-up, but an inline text gesture
+    /// must survive the click that opened the editor.
+    static func shouldEndGestureOnMouseUp(editingTextID: UUID?) -> Bool {
+        editingTextID == nil
     }
 
     override func mouseMoved(with event: NSEvent) {
