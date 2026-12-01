@@ -307,9 +307,11 @@ floating option bar.
 **Interfaces**
 
 - Consumes: Task 4 editor.
-- Produces: tool cases and option-bar state (`textSize`, `blurRadius`,
-  `zoomFactor`, `spotlightShape`), `TextEditingOverlay.begin(at:in:)`,
-  `MagnifierState` (cursor, base image, active).
+- Produces: tool cases and option-bar state (`textSize` 12–240 default 48,
+  `counterSize` 24–96 default 48, `blurRadius` 4–40, `zoomFactor` 1.5–4,
+  `spotlightShape`), selection-aware option context,
+  `TextEditingOverlay.begin(at:in:)`, `MagnifierState` (cursor, base image,
+  active).
 
 **Steps**
 
@@ -317,24 +319,30 @@ floating option bar.
    `NSTextField`; Return/blur commits, `Esc` cancels and removes empty text;
    double-click existing text re-edits; font size from options. (test: commit/
    cancel/empty removal; manual: editing focus)
-2. Counter: badge auto-number `max + 1` in creation order, 30 px, white numeral,
-   current colour; drag/hit-test. (test: numbering after delete does not reuse,
+2. Counter: badge auto-number `max + 1` in creation order, 48 px diameter
+   (24–96, stored in `fontSize`), white numeral, current colour; drag/hit-test;
+   size slider when selected. (test: numbering after delete does not reuse,
    hit test)
 3. Ruler: two endpoints, end ticks, centered "N px" label using image pixels.
    (test: length formatting at 1×/2×)
-4. Blur: `CIGaussianBlur` of the base image crop, rect region, radius slider
-   12 default; cache per annotation id + radius + rect. Erase: solid rect in the
-   current colour. (test: blur changes pixels inside and not outside; erase fills
-   exactly)
+4. Blur: `CIGaussianBlur` of the base image crop, rect region, radius 4–40
+   (default 12, editable after placement); cache per annotation id + radius +
+   rect + image. Erase: solid rect in the current colour. (test: blur changes
+   pixels inside and not outside; erase fills exactly)
 5. Spotlight: full-canvas dim with an even-odd hole (ellipse default, rect
-   option), 60% black. (test: centre pixel undimmed, outside dimmed)
+   option), 60% black; shape editable after placement. (test: centre pixel
+   undimmed, outside dimmed)
 6. Zoom: inscribed circle lens magnifying the base image beneath it (factor
    1.5–4.0, 3 px border). (test: magnification geometry; manual: visual)
-7. Magnifier: live 2× loupe following the cursor while the tool is selected,
-   56 pt radius, never added to annotations or exports. (manual)
-8. Option bar: colour well, width slider, and the per-tool control; keyboard
-   tool letters; selected-tool highlight. (manual: each control affects the next
-   annotation)
+7. Magnifier: live preview plus a placeable lens annotation (160 px default on
+   click, drag to size, factor 1.5–4, exported). (manual: placement, resize,
+   preview hiding)
+8. Option bar: colour well, width slider, and a selection-aware control for
+   text size, counter size, blur radius, zoom/magnifier factor or spotlight
+   shape; changing it edits the selected annotation and stays the default for
+   the next. Colour/width remain global and never sync from selection. Keyboard
+   tool letters; selected-tool highlight. (manual: each control affects the
+   selected annotation and the next one)
 
 **Acceptance:** every tool in spec §4 behaves as described, options apply, and
 none of the new tools break undo/redo or export.

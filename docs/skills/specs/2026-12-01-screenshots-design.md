@@ -168,8 +168,8 @@ Interaction rules:
   nudge 1 px (`⇧` = 10 px); resizing via handles (8 for rect tools, 2 endpoints
   for line/arrow/ruler); selected annotation shows a 1 px accent outline.
 - Shift constrains arrow/line/ruler to 15° increments; Option centers
-  rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom
-  square.
+  rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom/
+  magnifier square.
 - Text: double-click (or click with the Text tool) an existing text annotation
   re-opens inline editing.
 - Blur/erase/spotlight/zoom are rectangular (zoom/magnifier drawn as an inscribed
