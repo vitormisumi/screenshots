@@ -26,7 +26,7 @@ struct NudgeBurst {
 
 /// Arrow-key hold-to-accelerate steps, in image pixels.
 enum NudgeAcceleration {
-    static let steps: [CGFloat] = [1, 2, 3, 5, 8, 12, 16, 20]
+    static let steps: [CGFloat] = [1, 2, 3, 5, 8, 12, 18, 26, 36, 48, 64]
 
     /// - Parameter repeatCount: 0 for the initial press, 1 for the first key
     ///   repeat, and so on. Shift multiplies the current step by ten.
@@ -43,10 +43,6 @@ enum NudgeAcceleration {
 @MainActor
 final class CanvasView: NSView {
     let state: EditorState
-
-    /// The floating tool pill's frame in canvas coordinates, so the crosshair
-    /// does not leak over the controls.
-    var chromeFrame: CGRect = .zero
 
     private enum DragMode {
         case none
@@ -313,11 +309,6 @@ final class CanvasView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let viewPoint = convert(event.locationInWindow, from: nil)
-        if chromeFrame.contains(viewPoint) {
-            NSCursor.arrow.set()
-            return
-        }
         if state.tool != .pointer {
             NSCursor.crosshair.set()
             return
@@ -568,10 +559,6 @@ final class CanvasView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: state.tool == .pointer ? .arrow : .crosshair)
-        if !chromeFrame.isEmpty {
-            // Added last so the controls keep an arrow cursor.
-            addCursorRect(chromeFrame, cursor: .arrow)
-        }
     }
 
     private static func cursor(forHandle index: Int) -> NSCursor {

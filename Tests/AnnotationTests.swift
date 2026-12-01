@@ -329,11 +329,15 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(NudgeAcceleration.step(repeatCount: 3, shift: false), 5)
         XCTAssertEqual(NudgeAcceleration.step(repeatCount: 4, shift: false), 8)
         XCTAssertEqual(NudgeAcceleration.step(repeatCount: 5, shift: false), 12)
-        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 6, shift: false), 16)
-        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 7, shift: false), 20)
-        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 99, shift: false), 20)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 6, shift: false), 18)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 7, shift: false), 26)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 8, shift: false), 36)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 9, shift: false), 48)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 10, shift: false), 64)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 99, shift: false), 64)
         XCTAssertEqual(NudgeAcceleration.step(repeatCount: -3, shift: false), 1)
         XCTAssertEqual(NudgeAcceleration.step(repeatCount: 3, shift: true), 50)
+        XCTAssertEqual(NudgeAcceleration.step(repeatCount: 10, shift: true), 640)
     }
 
     func testStyleChangesApplyToTheSelectionAndStayOutOfUndo() throws {
@@ -373,7 +377,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.width, 7)
     }
 
-    func testSelectingAnAnnotationSyncsColourAndWidth() throws {
+    func testSelectingAnAnnotationKeepsTheChosenStyleOptions() throws {
         let state = try makeState()
         let highlighter = Annotation(
             kind: .highlighter,
@@ -383,12 +387,34 @@ final class AnnotationTests: XCTestCase {
             opacity: 0.35
         )
         state.annotations = [highlighter]
-        XCTAssertEqual(state.width, 4, "defaults before a selection")
+
+        let chosen = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.8, alpha: 1)
+        state.color = chosen
+        state.width = 7
 
         state.selectedAnnotationID = highlighter.id
 
-        XCTAssertEqual(state.color, highlighter.color)
-        XCTAssertEqual(state.width, 18)
+        XCTAssertEqual(state.color, chosen, "selection leaves the colour well alone")
+        XCTAssertEqual(state.width, 7, "selection leaves the width slider alone")
+    }
+
+    func testSelectingAnAnnotationDoesNotRestyleIt() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+        state.color = NSColor(srgbRed: 0.1, green: 0.2, blue: 0.8, alpha: 1)
+        state.width = 7
+
+        state.selectedAnnotationID = highlighter.id
+
+        XCTAssertEqual(state.annotations[0].color, highlighter.color)
+        XCTAssertEqual(state.annotations[0].lineWidth, 18)
     }
 
     func testChangingColourLeavesTheSelectedWidthIntact() throws {

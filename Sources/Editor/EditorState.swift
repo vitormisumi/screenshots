@@ -17,8 +17,9 @@ final class EditorState {
     var selectedAnnotationID: UUID? {
         didSet {
             guard oldValue != selectedAnnotationID else { return }
+            // Style choices stay as the user set them; selection only affects
+            // which annotation future edits apply to.
             pendingStyleSnapshot = false
-            syncOptionsFromSelection()
         }
     }
 
@@ -35,13 +36,13 @@ final class EditorState {
     }
     var color: NSColor {
         didSet {
-            guard !isApplyingToolDefaults, !isSyncingSelection else { return }
+            guard !isApplyingToolDefaults else { return }
             applyColorToSelection()
         }
     }
     var width: CGFloat = 4 {
         didSet {
-            guard !isApplyingToolDefaults, !isSyncingSelection else { return }
+            guard !isApplyingToolDefaults else { return }
             applyWidthToSelection()
         }
     }
@@ -50,7 +51,6 @@ final class EditorState {
     @ObservationIgnored private var redoStack: [[Annotation]] = []
     @ObservationIgnored private var gestureSnapshot: [Annotation]?
     @ObservationIgnored private var isApplyingToolDefaults = false
-    @ObservationIgnored private var isSyncingSelection = false
     @ObservationIgnored private var pendingStyleSnapshot = false
 
     init(image: CGImage) {
@@ -273,16 +273,8 @@ final class EditorState {
         pendingStyleSnapshot = endGesture()
     }
 
-    /// Selection drives the controls; the synced values must not be written back
-    /// to the annotation (and changing tools must not restyle it either).
-    private func syncOptionsFromSelection() {
-        guard let selected = selectedAnnotation else { return }
-        isSyncingSelection = true
-        defer { isSyncingSelection = false }
-        color = selected.color
-        width = selected.lineWidth
-    }
-
+    /// Selection drives which annotation style edits apply to, but never
+    /// changes the chosen colour or width.
     private func applyToolDefaults() {
         // Changing tools supplies defaults for the next annotation; it must not
         // restyle the annotation that happens to be selected.
