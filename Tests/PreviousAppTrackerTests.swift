@@ -15,7 +15,8 @@ final class PreviousAppTrackerTests: XCTestCase {
         tracker = PreviousAppTracker(
             ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
             ownBundleIdentifier: Bundle.main.bundleIdentifier,
-            center: center
+            center: center,
+            frontmost: { nil }
         )
     }
 
@@ -128,6 +129,20 @@ final class PreviousAppTrackerTests: XCTestCase {
         let target = try XCTUnwrap(tracker.target)
         XCTAssertEqual(target.processIdentifier, finder.processIdentifier)
         XCTAssertEqual(target.bundleIdentifier, finder.bundleIdentifier)
+    }
+
+    func testTargetResolvesANilBundleIdentityByProcessIdentifier() throws {
+        let finder = try finderIfRunning()
+        tracker.record(PreviousAppTracker.Identity(
+            processIdentifier: finder.processIdentifier,
+            bundleIdentifier: nil
+        ))
+
+        XCTAssertEqual(
+            tracker.target?.processIdentifier,
+            finder.processIdentifier,
+            "a nil recorded bundle means resolve by PID alone"
+        )
     }
 
     func testTargetIsNilWhenTheRecordedBundleIdentifierDoesNotMatch() throws {
