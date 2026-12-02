@@ -130,6 +130,58 @@ final class PreviousAppTrackerTests: XCTestCase {
         XCTAssertEqual(target.bundleIdentifier, finder.bundleIdentifier)
     }
 
+    func testTargetIsNilWhenTheRecordedBundleIdentifierDoesNotMatch() throws {
+        let finder = try finderIfRunning()
+        tracker.record(PreviousAppTracker.Identity(
+            processIdentifier: finder.processIdentifier,
+            bundleIdentifier: "com.example.recycled"
+        ))
+
+        XCTAssertNil(
+            tracker.target,
+            "a recycled PID must not resolve to an unrelated app"
+        )
+    }
+
+    // MARK: - Frontmost provider
+
+    func testStartRecordsTheProvidedFrontmostApp() throws {
+        let finder = try finderIfRunning()
+        let tracker = makeTracker(frontmost: { finder })
+        defer { tracker.stop() }
+
+        tracker.start()
+
+        XCTAssertEqual(
+            tracker.lastIdentity,
+            PreviousAppTracker.Identity(
+                processIdentifier: finder.processIdentifier,
+                bundleIdentifier: finder.bundleIdentifier
+            )
+        )
+    }
+
+    func testStartIgnoresAProvidedSelfAppAndKeepsThePreviousTarget() {
+        let previous = PreviousAppTracker.Identity(processIdentifier: 7, bundleIdentifier: "com.apple.finder")
+        let tracker = makeTracker(frontmost: { NSRunningApplication.current })
+        defer { tracker.stop() }
+        tracker.record(previous)
+
+        tracker.start()
+
+        XCTAssertEqual(tracker.lastIdentity, previous)
+    }
+
+    func testRecordFrontmostAppWithNoFrontmostAppChangesNothing() {
+        let previous = PreviousAppTracker.Identity(processIdentifier: 7, bundleIdentifier: "com.apple.finder")
+        let tracker = makeTracker(frontmost: { nil })
+        tracker.record(previous)
+
+        tracker.recordFrontmostApp()
+
+        XCTAssertEqual(tracker.lastIdentity, previous)
+    }
+
     // MARK: - Notifications
 
     func testPostingOurOwnActivationDoesNotChangeTheRecordedIdentity() {
@@ -159,6 +211,17 @@ final class PreviousAppTrackerTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func makeTracker(
+        frontmost: @escaping () -> NSRunningApplication?
+    ) -> PreviousAppTracker {
+        PreviousAppTracker(
+            ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
+            ownBundleIdentifier: Bundle.main.bundleIdentifier,
+            center: center,
+            frontmost: frontmost
+        )
+    }
 
     private func finderIfRunning() throws -> NSRunningApplication {
         guard let finder = NSWorkspace.shared.runningApplications.first(

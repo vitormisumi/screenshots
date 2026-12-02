@@ -60,9 +60,10 @@ final class PasteService {
 
         dependencies.hide()
         target.activate()
-        dependencies.schedule(Self.pasteDelay) { [weak self] in
-            self?.dependencies.postCommandV()
-        }
+        // Capture the command rather than self: a per-action service released
+        // before the delay must still paste, since the caller got `.pasted`.
+        let post = dependencies.postCommandV
+        dependencies.schedule(Self.pasteDelay, post)
         return .pasted
     }
 }

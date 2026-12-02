@@ -96,11 +96,43 @@ final class PasteServiceTests: XCTestCase {
         XCTAssertEqual(prompts, [false], "a trusted check never asks for the prompt")
         XCTAssertEqual(order, ["hide", "activate"], "paste is scheduled, not posted inline")
         XCTAssertEqual(scheduledDelays, [0.2])
+        let item = try XCTUnwrap(pasteboard.pasteboardItems?.first)
+        XCTAssertTrue(item.types.contains(.png))
+        XCTAssertTrue(item.types.contains(.tiff))
 
         let action = try XCTUnwrap(scheduledAction)
         XCTAssertEqual(order, ["hide", "activate"], "post still waits for the captured action")
         action()
         XCTAssertEqual(order, ["hide", "activate", "post"])
+    }
+
+    func testScheduledPasteSurvivesTheServiceBeingReleased() throws {
+        var order: [String] = []
+        var scheduledAction: (@MainActor () -> Void)?
+        let dependencies = PasteService.Dependencies(
+            isAccessibilityTrusted: { _ in true },
+            hide: { order.append("hide") },
+            postCommandV: { order.append("post") },
+            schedule: { _, action in scheduledAction = action }
+        )
+        var service: PasteService? = PasteService(dependencies: dependencies)
+
+        let outcome = service?.deliver(
+            image: try makeImage(),
+            to: PasteService.Target { order.append("activate") },
+            pasteboard: pasteboard
+        )
+
+        XCTAssertEqual(outcome, .pasted)
+        service = nil
+
+        let action = try XCTUnwrap(scheduledAction)
+        action()
+        XCTAssertEqual(
+            order,
+            ["hide", "activate", "post"],
+            "the scheduled ⌘V must not depend on the service still being alive"
+        )
     }
 
     // MARK: - Helpers
