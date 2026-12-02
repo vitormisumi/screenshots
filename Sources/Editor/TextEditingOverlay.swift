@@ -73,6 +73,10 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
     /// rebuilt around it on every size change, so growth pushes the bubble
     /// outwards instead of moving the text.
     private var glyphAnchor: CGPoint?
+    /// The bubble padding in force for the open field. Kept alongside
+    /// `glyphAnchor` so typing resizes with the same padding the field was
+    /// opened and last restyled with.
+    private var padding: CGSize?
     private var onCommit: ((String) -> Void)?
     private var onCancel: (() -> Void)?
     private var finished = false
@@ -110,9 +114,10 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         padding: CGSize,
         cornerRadius: CGFloat
     ) {
-        guard let field, let glyphAnchor else { return }
+        guard let field else { return }
         field.font = font
         field.textColor = textColor
+        self.padding = padding
         applyBubble(to: field, background: background, cornerRadius: cornerRadius, padding: padding)
 
         if let editor = field.currentEditor() as? NSTextView {
@@ -120,21 +125,13 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
             editor.textColor = textColor
         }
 
-        let size = Self.fieldFrame(text: field.stringValue, font: font, padding: padding).size
-        field.frame = CGRect(
-            x: glyphAnchor.x - padding.width,
-            y: glyphAnchor.y - padding.height,
-            width: size.width,
-            height: size.height
-        )
+        resizeToFitCurrentText()
+    }
 
-        if let editor = field.currentEditor() as? NSTextView {
-            let textRect = field.cell?.drawingRect(forBounds: field.bounds) ?? field.bounds
-            if let superview = editor.superview {
-                editor.frame = superview.convert(textRect, from: field)
-            }
-            editor.scrollRangeToVisible(editor.selectedRange())
-        }
+    /// The text changed in the field editor. Grow or shrink the bubble right
+    /// away instead of waiting for the commit to redraw the annotation.
+    func controlTextDidChange(_ obj: Notification) {
+        resizeToFitCurrentText()
     }
 
     /// Opens the field around the glyph anchor `point` in `view`'s
@@ -182,6 +179,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
 
         self.field = field
         self.glyphAnchor = point
+        self.padding = padding
         self.onCommit = onCommit
         self.onCancel = onCancel
         finished = false
@@ -209,6 +207,28 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ obj: Notification) {
         finish(commit: true)
+    }
+
+    /// Rebuilds the field frame from the current text and the stored glyph
+    /// anchor/padding, then re-homes the field editor on the new text rect.
+    /// Single source for `update` and `controlTextDidChange`.
+    private func resizeToFitCurrentText() {
+        guard let field, let glyphAnchor, let padding else { return }
+        let font = field.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let size = Self.fieldFrame(text: field.stringValue, font: font, padding: padding).size
+        field.frame = CGRect(
+            x: glyphAnchor.x - padding.width,
+            y: glyphAnchor.y - padding.height,
+            width: size.width,
+            height: size.height
+        )
+
+        guard let editor = field.currentEditor() as? NSTextView else { return }
+        let textRect = field.cell?.drawingRect(forBounds: field.bounds) ?? field.bounds
+        if let superview = editor.superview {
+            editor.frame = superview.convert(textRect, from: field)
+        }
+        editor.scrollRangeToVisible(editor.selectedRange())
     }
 
     /// Paints the field's layer as the bubble and gives the cell the same text
@@ -245,6 +265,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         self.onCancel = nil
         self.field = nil
         self.glyphAnchor = nil
+        self.padding = nil
 
         field.delegate = nil
         field.removeFromSuperview()
@@ -262,6 +283,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         field.removeFromSuperview()
         self.field = nil
         glyphAnchor = nil
+        padding = nil
         onCommit = nil
         onCancel = nil
     }

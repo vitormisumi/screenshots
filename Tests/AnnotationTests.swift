@@ -1851,6 +1851,99 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(editorInHost.size.height, expected.size.height, accuracy: 0.0001)
     }
 
+    func testInlineTextFieldGrowsWhileTypingAndShrinksWhenDeleting() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let overlay = TextEditingOverlay()
+        let anchor = CGPoint(x: 160, y: 360)
+        let font = NSFont.systemFont(ofSize: 48)
+        let padding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+
+        overlay.begin(
+            at: anchor,
+            in: host,
+            text: "Hi",
+            font: font,
+            textColor: .white,
+            background: .green,
+            padding: padding,
+            cornerRadius: 0.35 * 48,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+
+        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let editor = try XCTUnwrap(
+            field.currentEditor() as? NSTextView,
+            "a window-backed field creates a field editor"
+        )
+        let initial = TextEditingOverlay.fieldFrame(text: "Hi", font: font, padding: padding)
+        XCTAssertEqual(field.frame.size, initial.size)
+
+        // Typing must resize the bubble immediately, not only on commit.
+        editor.insertText("Hello world", replacementRange: editor.selectedRange())
+
+        let typed = field.stringValue
+        XCTAssertEqual(typed, "HiHello world", "the fresh keystrokes reach the field")
+        let typedFrame = TextEditingOverlay.fieldFrame(text: typed, font: font, padding: padding)
+        let extraWidth = ceil((typed as NSString).size(withAttributes: [.font: font]).width)
+            - ceil(("Hi" as NSString).size(withAttributes: [.font: font]).width)
+
+        XCTAssertEqual(
+            field.frame.width,
+            typedFrame.width,
+            accuracy: 0.5,
+            "the bubble follows the typed text instead of staying at its initial size"
+        )
+        XCTAssertEqual(
+            field.frame.width - initial.width,
+            extraWidth,
+            accuracy: 1.0,
+            "the bubble grows by the measured extra glyph width"
+        )
+        XCTAssertEqual(
+            field.frame.height,
+            initial.height,
+            accuracy: 0.0001,
+            "typing stays single-line"
+        )
+        XCTAssertEqual(
+            field.frame.origin,
+            CGPoint(x: anchor.x - padding.width, y: anchor.y - padding.height),
+            "growth pushes the bubble outwards from the fixed glyph anchor"
+        )
+
+        // The live field editor must follow the grown text rect.
+        let textRect = try XCTUnwrap(field.cell?.drawingRect(forBounds: field.bounds))
+        let expected = try XCTUnwrap(host.convert(textRect, from: field))
+        let editorInHost = try XCTUnwrap(editor.superview?.convert(editor.frame, to: host))
+        XCTAssertEqual(editorInHost.origin.x, expected.origin.x, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.origin.y, expected.origin.y, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.size.width, expected.size.width, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.size.height, expected.size.height, accuracy: 0.0001)
+
+        // Deleting back down to the original text shrinks the frame again.
+        editor.insertText(
+            "",
+            replacementRange: NSRange(location: 2, length: (typed as NSString).length - 2)
+        )
+        XCTAssertEqual(field.stringValue, "Hi")
+        XCTAssertEqual(field.frame.size, initial.size, "the bubble shrinks back as text is deleted")
+        XCTAssertEqual(
+            field.frame.origin,
+            CGPoint(x: anchor.x - padding.width, y: anchor.y - padding.height)
+        )
+    }
+
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
         let state = try makeState()
         let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))
