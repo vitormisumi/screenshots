@@ -153,7 +153,7 @@ Tools and defaults:
 | Line | `L` | stroke 4 px, shift snaps to 15° |
 | Rectangle | `R` | stroke 4 px, corners square, shift = square |
 | Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
-| Text | `T` | click places single-line inline `NSTextField`, 48 px default (12–240), Return commits, Esc cancels |
+| Text | `T` | click places a single-line inline `NSTextField`; committed text is a rounded colour bubble with a bottom tail and white glyphs; 48 px default (12–240); Return commits, Esc cancels; placement switches to Pointer |
 | Counter | `N` | pin badge: circle (48 px default, 24–96) up-right of the click with a lower-left tail to the anchor; white numeral; auto number = highest remaining counter + 1 |
 | Ruler | `M` | line with end ticks and a centered "N px" label |
 | Blur | `B` | rect region, `CIGaussianBlur` radius 12 px (4–40) of the base image |
@@ -182,6 +182,12 @@ Interaction rules:
 - While the Magnifier tool is active a live preview follows the cursor; clicking
   places a persistent magnifier annotation (dragging defines its circle), which is
   selectable, resizable and exported. Switching tools hides the preview.
+- Text is a rounded bubble in the current colour (padding 0.4 × font size
+  horizontally, 0.25 × vertically, corner radius 0.35 × font size) with white
+  glyphs and a small tail centred on its bottom edge (tip 0.35 × font size
+  below). The colour well tints the bubble and tail; the inline field shows the
+  same rounded bubble while editing. Placing text, or re-editing it from the
+  Text tool, switches the active tool to Pointer without disturbing the field.
 - Counter pin: the click point is the anchor; the circle sits up and to the right
   with a triangular tail from the circle's lower-left to the anchor. Selected
   counters show no outline and no resize handles — a small white rounded square

@@ -315,10 +315,13 @@ floating option bar.
 
 **Steps**
 
-1. Text: click creates an annotation at the point and opens an inline
-   `NSTextField`; Return/blur commits, `Esc` cancels and removes empty text;
-   double-click existing text re-edits; font size from options. (test: commit/
-   cancel/empty removal; manual: editing focus)
+1. Text: click creates an annotation at the point, opens an inline
+   `NSTextField` styled as the bubble, and switches to Pointer; the committed
+   text is a rounded bubble in the current colour with white glyphs and a
+   bottom-centred tail; Return/blur commits, `Esc` cancels and removes empty
+   text; double-click or Text-tool click re-edits; font size from options.
+   (test: bubble/tail geometry, render, commit/cancel/empty removal, tool
+   switch; manual: editing focus and inset fidelity)
 2. Counter: pin badge — circle anchored up-right of the click with a lower-left
    tail to the click point; auto-number = highest remaining counter + 1
    (deleting counters lowers the next number; deleting all restarts at 1),
