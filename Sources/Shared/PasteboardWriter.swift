@@ -6,8 +6,9 @@ enum PasteboardWriter {
     /// Clears `pasteboard` and writes the image as PNG and TIFF data.
     /// Returns `false` when either encoding or the pasteboard write fails.
     static func copy(_ image: CGImage, to pasteboard: NSPasteboard = .general) -> Bool {
-        guard let png = ImageIO.pngData(image),
-              let tiff = ImageIO.tiffData(image) else {
+        let normalized = ImageIO.sRGB(image)
+        guard let png = ImageIO.pngData(normalized),
+              let tiff = ImageIO.tiffData(normalized) else {
             return false
         }
 

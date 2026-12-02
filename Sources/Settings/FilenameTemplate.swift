@@ -19,11 +19,10 @@ enum FilenameTemplate {
         template: String,
         kind: CaptureKind,
         date: Date = Date(),
-        timeZone: TimeZone = .current,
-        locale: Locale = Locale(identifier: "en_US_POSIX")
+        timeZone: TimeZone = .current
     ) -> String {
         let formatter = DateFormatter()
-        formatter.locale = locale
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.calendar = Calendar(identifier: .gregorian)
 
@@ -47,13 +46,20 @@ enum FilenameTemplate {
     }
 
     /// Makes a rendered name safe to use as a file name. Path separators become
-    /// dashes, surrounding whitespace is trimmed and an empty name falls back to
+    /// dashes, surrounding whitespace is trimmed, a trailing `.png` is dropped
+    /// (the writer adds the extension) and an empty name falls back to
     /// `Screenshot`.
     static func sanitize(_ name: String) -> String {
-        let sanitized = name
+        var sanitized = name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if sanitized.lowercased().hasSuffix(".png") {
+            sanitized.removeLast(4)
+            sanitized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
         return sanitized.isEmpty ? "Screenshot" : sanitized
     }
 

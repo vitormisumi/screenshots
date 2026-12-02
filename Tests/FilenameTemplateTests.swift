@@ -38,6 +38,20 @@ final class FilenameTemplateTests: XCTestCase {
         )
     }
 
+    func testRenderUsesLocalTimeByDefault() throws {
+        var components = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
+        components.minute = 30
+        components.second = 0
+        let date = try XCTUnwrap(Calendar.current.date(from: components))
+
+        let rendered = FilenameTemplate.render(template: "{HH}", kind: .screen, date: date)
+
+        XCTAssertEqual(
+            rendered,
+            String(format: "%02d", Calendar.current.component(.hour, from: date))
+        )
+    }
+
     func testKindTokenUsesCapitalisedName() {
         XCTAssertEqual(FilenameTemplate.render(template: "{kind}", kind: .screen), "Screen")
         XCTAssertEqual(FilenameTemplate.render(template: "{kind}", kind: .area), "Area")
@@ -80,7 +94,39 @@ final class FilenameTemplateTests: XCTestCase {
         XCTAssertEqual(FilenameTemplate.sanitize("  \n\t"), "Screenshot")
     }
 
+    func testSanitizeStripsTrailingPNGCaseInsensitively() {
+        XCTAssertEqual(FilenameTemplate.sanitize("Shot.png"), "Shot")
+        XCTAssertEqual(FilenameTemplate.sanitize("Shot.PNG"), "Shot")
+        XCTAssertEqual(FilenameTemplate.sanitize(" Shot.png "), "Shot")
+    }
+
+    func testSanitizeFallsBackAfterStrippingExtension() {
+        XCTAssertEqual(FilenameTemplate.sanitize(".png"), "Screenshot")
+        XCTAssertEqual(FilenameTemplate.sanitize(" .PNG "), "Screenshot")
+    }
+
+    func testSanitizeRemovesTraversalSegments() {
+        XCTAssertEqual(FilenameTemplate.sanitize("../../evil"), "..-..-evil")
+        XCTAssertEqual(FilenameTemplate.sanitize("/etc/passwd"), "-etc-passwd")
+    }
+
+    func testSanitizeKeepsUnicode() {
+        XCTAssertEqual(FilenameTemplate.sanitize("截圖 café 2026"), "截圖 café 2026")
+    }
+
     // MARK: - Preview
+
+    func testPreviewRendersLiteralName() {
+        XCTAssertEqual(
+            FilenameTemplate.preview(template: "Shot {kind}", kind: .screen),
+            "Shot Screen.png"
+        )
+    }
+
+    func testPreviewDoesNotDoubleTheExtension() {
+        XCTAssertEqual(FilenameTemplate.preview(template: "Shot.png", kind: .screen), "Shot.png")
+        XCTAssertEqual(FilenameTemplate.preview(template: "Shot.PNG", kind: .screen), "Shot.png")
+    }
 
     func testPreviewMatchesSanitizedRenderWithPNG() throws {
         let date = try utcDate(year: 2026, month: 3, day: 8, hour: 6, minute: 30)
@@ -129,6 +175,21 @@ final class FilenameTemplateTests: XCTestCase {
         )
     }
 
+    func testUniqueURLFindsNameAfterOneHundredCollisions() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        for index in 1...100 {
+            let name = index == 1 ? "Shot.png" : "Shot \(index).png"
+            try createFile(named: name, in: directory)
+        }
+
+        XCTAssertEqual(
+            FilenameTemplate.uniqueURL(in: directory, preferredName: "Shot").lastPathComponent,
+            "Shot 101.png"
+        )
+    }
+
     func testUniqueURLUsesInjectedExistenceCheck() {
         let directory = URL(fileURLWithPath: "/tmp/filename-template-tests", isDirectory: true)
         let taken: Set<String> = ["Shot.png", "Shot 2.png"]
@@ -150,16 +211,21 @@ final class FilenameTemplateTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
 
         let image = try makeImage(width: 4, height: 3)
+        let date = try utcDate(year: 2026, month: 3, day: 8, hour: 6, minute: 30)
         let url = try ScreenshotFileWriter.save(
             image,
             in: directory,
             template: "Writer {kind}",
             kind: .screen,
-            date: try utcDate(year: 2026, month: 3, day: 8, hour: 6, minute: 30)
+            date: date
         )
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertEqual(url.lastPathComponent, "Writer Screen.png")
+        XCTAssertEqual(
+            url.lastPathComponent,
+            FilenameTemplate.preview(template: "Writer {kind}", kind: .screen, date: date)
+        )
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         let decoded = try decode(url)
@@ -167,19 +233,20 @@ final class FilenameTemplateTests: XCTestCase {
         XCTAssertEqual(decoded.height, 3)
     }
 
-    func testWriterUsesCollisionSuffixOnSecondSave() throws {
+    func testWriterCollisionDoesNotOverwriteFirstFile() throws {
         let directory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let image = try makeImage(width: 4, height: 3)
+        let firstImage = try makeImage(width: 4, height: 3, red: 0.9, green: 0.1, blue: 0.1)
+        let secondImage = try makeImage(width: 4, height: 3, red: 0.1, green: 0.8, blue: 0.2)
 
         let first = try ScreenshotFileWriter.save(
-            image,
+            firstImage,
             in: directory,
             template: "Writer {kind}",
             kind: .screen
         )
         let second = try ScreenshotFileWriter.save(
-            image,
+            secondImage,
             in: directory,
             template: "Writer {kind}",
             kind: .screen
@@ -188,6 +255,67 @@ final class FilenameTemplateTests: XCTestCase {
         XCTAssertEqual(first.lastPathComponent, "Writer Screen.png")
         XCTAssertEqual(second.lastPathComponent, "Writer Screen 2.png")
         XCTAssertNotEqual(first, second)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+
+        let firstPixel = try pixel(of: decode(first))
+        XCTAssertEqual(firstPixel.red, 0.9, accuracy: 0.05)
+        XCTAssertEqual(firstPixel.green, 0.1, accuracy: 0.05)
+        XCTAssertEqual(firstPixel.blue, 0.1, accuracy: 0.05)
+
+        let secondPixel = try pixel(of: decode(second))
+        XCTAssertEqual(secondPixel.red, 0.1, accuracy: 0.05)
+        XCTAssertEqual(secondPixel.green, 0.8, accuracy: 0.05)
+        XCTAssertEqual(secondPixel.blue, 0.2, accuracy: 0.05)
+    }
+
+    func testWriterNormalisesWideGamutImageToSRGB() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let displayP3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let image = try makeImage(width: 4, height: 3, colorSpace: displayP3)
+
+        let url = try ScreenshotFileWriter.save(
+            image,
+            in: directory,
+            template: "Writer {kind}",
+            kind: .screen
+        )
+
+        let decoded = try decode(url)
+        XCTAssertEqual(
+            decoded.colorSpace?.name as String?,
+            CGColorSpace.sRGB as String?
+        )
+    }
+
+    func testWriterDoesNotOverwriteFileCreatedAfterTheExistenceCheck() throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let image = try makeImage(width: 2, height: 2)
+        let racedContent = Data("created between check and write".utf8)
+        var hasSimulatedRace = false
+
+        let url = try ScreenshotFileWriter.save(
+            image,
+            in: directory,
+            template: "Writer {kind}",
+            kind: .screen,
+            fileExists: { candidate in
+                if !hasSimulatedRace, candidate.lastPathComponent == "Writer Screen.png" {
+                    hasSimulatedRace = true
+                    try? racedContent.write(to: candidate)
+                    return false
+                }
+                return FileManager.default.fileExists(atPath: candidate.path)
+            }
+        )
+
+        XCTAssertEqual(url.lastPathComponent, "Writer Screen 2.png")
+        XCTAssertEqual(
+            try Data(contentsOf: directory.appendingPathComponent("Writer Screen.png")),
+            racedContent
+        )
     }
 
     // MARK: - Pasteboard
@@ -197,12 +325,19 @@ final class FilenameTemplateTests: XCTestCase {
             name: NSPasteboard.Name("dev.vitor.screenshots.tests.\(UUID().uuidString)")
         )
         defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("stale", forType: .string))
         let image = try makeImage(width: 2, height: 2)
 
         XCTAssertTrue(PasteboardWriter.copy(image, to: pasteboard))
 
-        XCTAssertTrue(pasteboard.types?.contains(.png) ?? false)
-        XCTAssertTrue(pasteboard.types?.contains(.tiff) ?? false)
+        let items = try XCTUnwrap(pasteboard.pasteboardItems)
+        XCTAssertEqual(items.count, 1)
+        let item = try XCTUnwrap(items.first)
+        XCTAssertTrue(item.types.contains(.png))
+        XCTAssertTrue(item.types.contains(.tiff))
+        XCTAssertFalse(item.types.contains(.string))
+        XCTAssertNil(pasteboard.string(forType: .string))
 
         let png = try XCTUnwrap(pasteboard.data(forType: .png))
         let tiff = try XCTUnwrap(pasteboard.data(forType: .tiff))
@@ -210,6 +345,23 @@ final class FilenameTemplateTests: XCTestCase {
         XCTAssertEqual(try decode(png).height, 2)
         XCTAssertEqual(try decode(tiff).width, 2)
         XCTAssertEqual(try decode(tiff).height, 2)
+    }
+
+    func testPasteboardWriterNormalisesWideGamutImageToSRGB() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("dev.vitor.screenshots.tests.\(UUID().uuidString)")
+        )
+        defer { pasteboard.releaseGlobally() }
+        let displayP3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let image = try makeImage(width: 2, height: 2, colorSpace: displayP3)
+
+        XCTAssertTrue(PasteboardWriter.copy(image, to: pasteboard))
+
+        let png = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(
+            try decode(png).colorSpace?.name as String?,
+            CGColorSpace.sRGB as String?
+        )
     }
 
     // MARK: - Helpers
@@ -239,8 +391,15 @@ final class FilenameTemplateTests: XCTestCase {
         try Data().write(to: directory.appendingPathComponent(name))
     }
 
-    private func makeImage(width: Int, height: Int) throws -> CGImage {
-        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    private func makeImage(
+        width: Int,
+        height: Int,
+        red: CGFloat = 0.2,
+        green: CGFloat = 0.6,
+        blue: CGFloat = 0.9,
+        colorSpace: CGColorSpace? = nil
+    ) throws -> CGImage {
+        let space = try colorSpace ?? XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(
             CGContext(
                 data: nil,
@@ -248,13 +407,35 @@ final class FilenameTemplateTests: XCTestCase {
                 height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        )
+        context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func pixel(of image: CGImage) throws -> (red: CGFloat, green: CGFloat, blue: CGFloat) {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(
+            CGContext(
+                data: &bytes,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
                 space: colorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             )
         )
-        context.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        return try XCTUnwrap(context.makeImage())
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (
+            red: CGFloat(bytes[0]) / 255,
+            green: CGFloat(bytes[1]) / 255,
+            blue: CGFloat(bytes[2]) / 255
+        )
     }
 
     private func decode(_ url: URL) throws -> CGImage {
