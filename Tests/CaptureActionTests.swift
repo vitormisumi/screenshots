@@ -46,6 +46,7 @@ final class CaptureActionTests: XCTestCase {
     func testCopyActionWritesPNGAndTIFFAndShowsCopiedHUD() throws {
         let settings = makeSettings()
         settings.afterCaptureAction = .copy
+        settings.saveDirectory = tempDirectory
         var hud: [String] = []
         let coordinator = makeCoordinator(settings: settings) { hud.append($0) }
 
