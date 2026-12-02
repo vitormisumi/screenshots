@@ -130,11 +130,20 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - Presentation
 
-    /// Activates the app and brings the window forward keyed.
+    /// Activates the app and brings the window forward keyed. Activating an
+    /// accessory app is asynchronous, so one main-queue turn later the window
+    /// is keyed again if it is visible but the menu still holds focus.
     func show() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.makeKey()
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.window, window.isVisible, !window.isKeyWindow else {
+                return
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     // MARK: - Actions

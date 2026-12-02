@@ -10,6 +10,7 @@ final class AppEnvironment {
 
     private let captureCoordinator: CaptureCoordinator
     private(set) var statusItemController: StatusItemController?
+    private(set) var historyWindow: HistoryWindowController?
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -24,6 +25,30 @@ final class AppEnvironment {
             showHUD: { hud.show($0) },
             history: history,
             tracker: tracker
+        )
+        // One history window for the app's lifetime. It closes itself before
+        // handing an entry to the editor and before starting a capture from
+        // its empty state.
+        self.historyWindow = HistoryWindowController(
+            store: history,
+            settings: settings,
+            onHUD: { hud.show($0) },
+            onEdit: { [weak self] entry in
+                self?.captureCoordinator.openEditor(for: entry)
+            },
+            onCaptureScreen: { [weak self] in
+                self?.historyWindow?.close()
+                self?.captureCoordinator.beginScreen()
+            },
+            onCaptureArea: { [weak self] in
+                self?.historyWindow?.close()
+                self?.captureCoordinator.beginArea()
+            },
+            onCaptureWindow: { [weak self] in
+                self?.historyWindow?.close()
+                self?.captureCoordinator.beginWindow()
+            },
+            dependencies: HistoryWindowController.liveDependencies(tracker: tracker)
         )
         tracker.start()
     }
@@ -49,6 +74,9 @@ final class AppEnvironment {
         }
         statusItemController.onCaptureWindow = { [weak self] in
             self?.captureCoordinator.beginWindow()
+        }
+        statusItemController.onShowHistory = { [weak self] in
+            self?.historyWindow?.show()
         }
         statusItemController.refresh()
         self.statusItemController = statusItemController

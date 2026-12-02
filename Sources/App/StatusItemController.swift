@@ -10,10 +10,14 @@ final class StatusItemController: NSObject {
     var onCaptureArea: (() -> Void)?
     /// Called when Capture Window is chosen, once the menu has closed.
     var onCaptureWindow: (() -> Void)?
+    /// Called when History… is chosen, once the menu has closed.
+    var onShowHistory: (() -> Void)?
 
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
-    private let menu = NSMenu()
+    /// Exposed read-only so tests can inspect the menu; only this controller
+    /// rebuilds it.
+    private(set) var menu = NSMenu()
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -22,6 +26,10 @@ final class StatusItemController: NSObject {
         configureStatusItem()
         menu.autoenablesItems = false
         rebuildMenu()
+    }
+
+    deinit {
+        NSStatusBar.system.removeStatusItem(statusItem)
     }
 
     /// Re-applies the status item image and menu contents from the current
@@ -75,9 +83,14 @@ final class StatusItemController: NSObject {
 
         menu.addItem(.separator())
 
-        let history = NSMenuItem(title: "History…", action: nil, keyEquivalent: "y")
+        let history = NSMenuItem(
+            title: "History…",
+            action: #selector(showHistoryFromMenu),
+            keyEquivalent: "y"
+        )
         history.keyEquivalentModifierMask = [.command]
-        history.isEnabled = false
+        history.target = self
+        history.isEnabled = true
         menu.addItem(history)
 
         let settingsItem = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
@@ -136,6 +149,15 @@ final class StatusItemController: NSObject {
         statusItem.menu?.cancelTracking()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.onCaptureWindow?()
+        }
+    }
+
+    /// Shows the history window after the menu has closed, so the window gets
+    /// key focus instead of the still-tracking menu.
+    @objc private func showHistoryFromMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.async { [weak self] in
+            self?.onShowHistory?()
         }
     }
 
