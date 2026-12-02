@@ -7,7 +7,7 @@ import ScreenCaptureKit
 final class CaptureCoordinator {
     private let settings: SettingsStore
     private let captureService: ScreenCaptureService
-    /// The HUD is wired now and used by Task 6's copy/save path.
+    /// Reports editor copy/save results.
     private let hud: HUDPanel
 
     private(set) var isCapturing = false
@@ -26,7 +26,7 @@ final class CaptureCoordinator {
     func beginScreen() {
         begin {
             let frame = try await self.captureService.captureScreen()
-            self.presentEditor(for: frame.image)
+            self.presentEditor(for: frame.image, kind: .screen)
         }
     }
 
@@ -48,7 +48,7 @@ final class CaptureCoordinator {
             await self.waitForDisplay()
 
             let image = try await self.captureService.capture(area: area, in: display)
-            self.presentEditor(for: image)
+            self.presentEditor(for: image, kind: .area)
         }
     }
 
@@ -78,7 +78,7 @@ final class CaptureCoordinator {
                 scale: captured.scale,
                 cornerRadius: window.windowLayer == 0 ? 12 : 0
             )
-            self.presentEditor(for: composed)
+            self.presentEditor(for: composed, kind: .window)
         }
     }
 
@@ -124,8 +124,13 @@ final class CaptureCoordinator {
 
     /// Opens an editor window for a finished capture and keeps it alive until
     /// it closes.
-    private func presentEditor(for image: CGImage) {
-        let editor = EditorWindowController(image: image)
+    private func presentEditor(for image: CGImage, kind: CaptureKind) {
+        let editor = EditorWindowController(
+            image: image,
+            kind: kind,
+            settings: settings,
+            onHUD: hud.show
+        )
         editor.onClose = { [weak self] editor in
             self?.editors.removeAll { $0 === editor }
         }

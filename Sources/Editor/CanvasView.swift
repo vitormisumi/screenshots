@@ -70,6 +70,10 @@ final class CanvasView: NSView {
     private var trackingArea: NSTrackingArea?
     private var keyMonitor: Any?
     private let textOverlay = TextEditingOverlay()
+    /// Copy and save are owned by the window controller; the canvas only
+    /// resolves the shortcut or button press and calls back.
+    var onCopy: (() -> Void)?
+    var onSave: (() -> Void)?
     var editingTextID: UUID?
     private var editingTextIsNew = false
     private var editingTextOriginal = ""
@@ -935,6 +939,45 @@ final class CanvasView: NSView {
 
     // MARK: - Keyboard
 
+    /// An editing or export shortcut resolved without side effects. `pass`
+    /// keeps the event on its existing path (undo, delete, nudges, tool
+    /// letters, or the inline text field).
+    enum EditorCommand: Equatable {
+        case copy
+        case save
+        case pass
+    }
+
+    /// Esc copies the image when idle and cancels inline text otherwise; ⌘C
+    /// copies the image when idle and stays with the field while editing; ⌘S
+    /// saves in both states (the caller commits the field first). Every other
+    /// key passes.
+    static func editorCommand(
+        keyCode: UInt16,
+        characters: String?,
+        modifiers: NSEvent.ModifierFlags,
+        isEditingText: Bool
+    ) -> EditorCommand {
+        let flags = modifiers.intersection(.deviceIndependentFlagsMask)
+        let command = flags.contains(.command)
+        let shift = flags.contains(.shift)
+        let blocked = flags.intersection([.option, .control]).isEmpty
+        let plain = !command && blocked
+        let commandOnly = command && !shift && blocked
+        let key = characters?.lowercased()
+
+        if keyCode == 53, plain {
+            return isEditingText ? .pass : .copy
+        }
+        if commandOnly, key == "c" {
+            return isEditingText ? .pass : .copy
+        }
+        if commandOnly, key == "s" {
+            return .save
+        }
+        return .pass
+    }
+
     override func keyDown(with event: NSEvent) {
         if handleKeyDown(event) {
             return
@@ -947,6 +990,30 @@ final class CanvasView: NSView {
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let characters = event.charactersIgnoringModifiers?.lowercased()
+
+        // Export shortcuts win over the editing shortcuts, but the decision
+        // already defers to the inline field for Esc and ⌘C.
+        switch Self.editorCommand(
+            keyCode: event.keyCode,
+            characters: characters,
+            modifiers: modifiers,
+            isEditingText: textOverlay.isEditing
+        ) {
+        case .copy:
+            onCopy?()
+            return true
+        case .save:
+            if textOverlay.isEditing {
+                // Commits the field synchronously through
+                // controlTextDidEndEditing before the export renders.
+                window?.makeFirstResponder(self)
+            }
+            onSave?()
+            return true
+        case .pass:
+            break
+        }
+
         let command = modifiers.contains(.command)
         let shift = modifiers.contains(.shift)
         let blocked = modifiers.intersection([.option, .control]).isEmpty
@@ -1041,10 +1108,20 @@ final class CanvasView: NSView {
 
     /// Local monitors see every key event in the app. Only act for this
     /// canvas's key window, and never while a text editor is first responder
-    /// (Task 5's inline text relies on that).
+    /// (Task 5's inline text relies on that) - except ⌘S, which must commit the
+    /// inline field and save.
     private func handleMonitoredKeyDown(_ event: NSEvent) -> NSEvent? {
         guard let window, window.isKeyWindow else { return event }
         if window.firstResponder is NSTextView || window.firstResponder is NSText {
+            if textOverlay.isEditing,
+               Self.editorCommand(
+                   keyCode: event.keyCode,
+                   characters: event.charactersIgnoringModifiers,
+                   modifiers: event.modifierFlags,
+                   isEditingText: true
+               ) == .save {
+                return handleKeyDown(event) ? nil : event
+            }
             return event
         }
         return handleKeyDown(event) ? nil : event

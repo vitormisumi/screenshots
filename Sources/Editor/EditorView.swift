@@ -5,6 +5,8 @@ import SwiftUI
 /// above the AppKit canvas.
 struct EditorView: View {
     @Bindable var state: EditorState
+    var onCopy: () -> Void = {}
+    var onSave: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,9 +15,70 @@ struct EditorView: View {
                 .padding(.bottom, 6)
             optionBar
                 .padding(.bottom, 8)
-            CanvasRepresentable(state: state)
+            CanvasRepresentable(state: state, onCopy: onCopy, onSave: onSave)
+                .overlay(alignment: .bottomTrailing) {
+                    exportButtons
+                        .padding(14)
+                }
         }
         .frame(minWidth: 640, minHeight: 480)
+    }
+
+    /// Bottom-right export pills. The overlay only covers its own content, so
+    /// canvas clicks outside the pills still reach the canvas.
+    private var exportButtons: some View {
+        HStack(spacing: 8) {
+            exportButton(
+                title: "Copy",
+                symbol: "doc.on.doc",
+                hint: "Esc",
+                help: "Copy image (Esc)",
+                action: onCopy
+            )
+            exportButton(
+                title: "Save",
+                symbol: "square.and.arrow.down",
+                hint: "⌘S",
+                help: "Save image (⌘S)",
+                action: onSave
+            )
+        }
+    }
+
+    private func exportButton(
+        title: String,
+        symbol: String,
+        hint: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                Text(hint)
+                    .font(.system(size: 10, weight: .medium).monospaced())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.08))
+                    )
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.08))
+            )
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private var toolPill: some View {
@@ -232,12 +295,19 @@ struct EditorView: View {
 
 private struct CanvasRepresentable: NSViewRepresentable {
     let state: EditorState
+    let onCopy: () -> Void
+    let onSave: () -> Void
 
     func makeNSView(context: Context) -> CanvasView {
-        CanvasView(state: state)
+        let canvas = CanvasView(state: state)
+        canvas.onCopy = onCopy
+        canvas.onSave = onSave
+        return canvas
     }
 
     func updateNSView(_ nsView: CanvasView, context: Context) {
+        nsView.onCopy = onCopy
+        nsView.onSave = onSave
         nsView.refresh()
     }
 }

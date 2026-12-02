@@ -8,10 +8,24 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private static let autosaveBase = "ScreenshotsEditorWindow"
 
     let state: EditorState
+    let kind: CaptureKind
+    private let settings: SettingsStore
+    private let pasteboard: NSPasteboard
+    var onHUD: (String) -> Void
     var onClose: ((EditorWindowController) -> Void)?
 
-    init(image: CGImage) {
+    init(
+        image: CGImage,
+        kind: CaptureKind,
+        settings: SettingsStore,
+        onHUD: @escaping (String) -> Void,
+        pasteboard: NSPasteboard = .general
+    ) {
         self.state = EditorState(image: image)
+        self.kind = kind
+        self.settings = settings
+        self.onHUD = onHUD
+        self.pasteboard = pasteboard
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -25,8 +39,43 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.contentMinSize = NSSize(width: 640, height: 480)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = NSHostingView(rootView: EditorView(state: state))
+        window.contentView = NSHostingView(rootView: EditorView(
+            state: state,
+            onCopy: { [weak self] in self?.exportCopy() },
+            onSave: { [weak self] in self?.exportSave() }
+        ))
         configureFrame(for: image, window: window)
+    }
+
+    // MARK: - Export
+
+    /// Flattens the image and writes PNG + TIFF to the pasteboard. Success
+    /// closes the editor; a failed write reports an error and keeps it open.
+    func exportCopy() {
+        guard PasteboardWriter.copy(state.render(), to: pasteboard) else {
+            onHUD("Copy failed")
+            return
+        }
+        onHUD("Copied")
+        close()
+    }
+
+    /// Flattens the image and writes it through the settings folder and
+    /// filename template. Success reports the filename and closes the editor;
+    /// a failed write keeps the editor open so the annotations are not lost.
+    func exportSave() {
+        do {
+            let url = try ScreenshotFileWriter.save(
+                state.render(),
+                in: settings.saveDirectory,
+                template: settings.filenameTemplate,
+                kind: kind
+            )
+            onHUD("Saved to \(url.lastPathComponent)")
+            close()
+        } catch {
+            onHUD("Save failed")
+        }
     }
 
     @available(*, unavailable)
