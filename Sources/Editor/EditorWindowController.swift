@@ -14,6 +14,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var onHUD: (String) -> Void
     var onClose: ((EditorWindowController) -> Void)?
 
+    /// Delays for the bounded activation retry. The app is an accessory
+    /// (`LSUIElement`), so activation can land after the first `showWindow`.
+    private static let focusRecoveryDelays: [TimeInterval] = [0.05, 0.1, 0.2, 0.4]
+    private var focusRecoveryToken = 0
+    private var focusRecoveryWorkItems: [DispatchWorkItem] = []
+
     init(
         image: CGImage,
         kind: CaptureKind,
@@ -98,11 +104,75 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        cancelFocusRecovery()
         // A closed window keeps its content view, so stop the key monitor here.
         if let canvas = Self.findCanvas(in: window?.contentView) {
             canvas.stop()
         }
         onClose?(self)
+    }
+
+    /// Shown when the window really becomes key, which may happen after the
+    /// asynchronous app activation lands. The open inline text field owns the
+    /// keyboard then, so it must keep first responder.
+    func windowDidBecomeKey(_ notification: Notification) {
+        cancelFocusRecovery()
+        guard !state.isInlineTextEditing else { return }
+        focusCanvas()
+    }
+
+    // MARK: - Focus
+
+    /// Shows the editor and makes it key. The app is an accessory
+    /// (`LSUIElement`) and is normally inactive right after a capture, and an
+    /// inactive app cannot key a window. `NSApp.activate()` is asynchronous, so
+    /// ordering the window before activation lands leaves it visible but not
+    /// key, and shortcuts do not reach the canvas. `activate(ignoringOtherApps:)`
+    /// is deprecated on macOS 14+ but is still the reliable activation path for
+    /// an accessory app; the bounded retry below covers activation that lands
+    /// after the first attempt.
+    func showAndFocus() {
+        activateAndOrderFront()
+        focusCanvas()
+        startFocusRecovery()
+    }
+
+    private func activateAndOrderFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
+    }
+
+    /// A few time-boxed attempts, not an unbounded timer. The token invalidates
+    /// stale attempts when the editor closes, is re-shown, or becomes key.
+    private func startFocusRecovery() {
+        cancelFocusRecovery()
+        let token = focusRecoveryToken
+        for delay in Self.focusRecoveryDelays {
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          self.focusRecoveryToken == token,
+                          let window = self.window,
+                          window.isVisible,
+                          !window.isKeyWindow else {
+                        return
+                    }
+                    self.activateAndOrderFront()
+                    window.makeKey()
+                }
+            }
+            focusRecoveryWorkItems.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func cancelFocusRecovery() {
+        focusRecoveryToken += 1
+        for work in focusRecoveryWorkItems {
+            work.cancel()
+        }
+        focusRecoveryWorkItems.removeAll()
     }
 
     /// Makes the canvas the window's first responder, immediately and again
