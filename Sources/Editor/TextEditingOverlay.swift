@@ -10,7 +10,9 @@ import AppKit
 final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
     /// Keeps the field's text inside the bubble padding instead of the whole
     /// cell bounds. The same inset drives drawing, the field editor and the
-    /// caret, so the editing glyphs sit where the committed glyphs will.
+    /// caret, so the editing glyphs sit where the committed glyphs will. The
+    /// right inset is 2 pt smaller than the padding so the end-of-text caret
+    /// stays inside the visible text rect.
     final class InsetTextFieldCell: NSTextFieldCell {
         var textInsets = NSEdgeInsets()
 
@@ -125,6 +127,14 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
             width: size.width,
             height: size.height
         )
+
+        if let editor = field.currentEditor() as? NSTextView {
+            let textRect = field.cell?.drawingRect(forBounds: field.bounds) ?? field.bounds
+            if let superview = editor.superview {
+                editor.frame = superview.convert(textRect, from: field)
+            }
+            editor.scrollRangeToVisible(editor.selectedRange())
+        }
     }
 
     /// Opens the field around the glyph anchor `point` in `view`'s
@@ -155,6 +165,8 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         let cell = InsetTextFieldCell()
         cell.isBordered = false
         cell.drawsBackground = false
+        cell.isEditable = true
+        cell.isSelectable = true
         cell.wraps = false
         cell.isScrollable = true
         field.cell = cell
@@ -217,7 +229,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
                 top: padding.height,
                 left: padding.width,
                 bottom: padding.height,
-                right: padding.width
+                right: max(padding.width - 2, 0)
             )
         }
     }

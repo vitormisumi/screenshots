@@ -1655,6 +1655,35 @@ final class AnnotationTests: XCTestCase {
         )
         XCTAssertGreaterThanOrEqual(empty.width, 2 * smallPadding.width)
         XCTAssertGreaterThanOrEqual(empty.height, smallLine + 2 * smallPadding.height)
+
+        // The field frame must agree with the renderer's committed bubble, not
+        // merely with this test's own copy of the formula.
+        for fontSize in [48.0, 240.0] {
+            let annotation = Annotation(
+                kind: .text,
+                points: [CGPoint(x: 20, y: 20)],
+                fontSize: fontSize,
+                text: "Hi"
+            )
+            let rendererPadding = annotation.textBubblePadding(scaledBy: 1)
+            let fieldFrame = TextEditingOverlay.fieldFrame(
+                text: "Hi",
+                font: NSFont.systemFont(ofSize: fontSize),
+                padding: rendererPadding
+            )
+            XCTAssertEqual(
+                fieldFrame.size.width,
+                annotation.textBubbleRect.size.width,
+                accuracy: 0.0001,
+                "the inline field and the committed bubble agree at \(fontSize) pt"
+            )
+            XCTAssertEqual(
+                fieldFrame.size.height,
+                annotation.textBubbleRect.size.height,
+                accuracy: 0.0001,
+                "the inline field and the committed bubble agree at \(fontSize) pt"
+            )
+        }
     }
 
     func testInlineTextFieldTracksTheBubbleStyleAndKeepsTheGlyphAnchor() throws {
@@ -1698,7 +1727,12 @@ final class AnnotationTests: XCTestCase {
 
         let cell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
         XCTAssertEqual(cell.textInsets.left, largePadding.width, accuracy: 0.0001)
-        XCTAssertEqual(cell.textInsets.right, largePadding.width, accuracy: 0.0001)
+        XCTAssertEqual(
+            cell.textInsets.right,
+            largePadding.width - 2,
+            accuracy: 0.0001,
+            "the right inset reserves a 2 pt caret allowance inside the padding"
+        )
         XCTAssertEqual(cell.textInsets.top, largePadding.height, accuracy: 0.0001)
         XCTAssertEqual(cell.textInsets.bottom, largePadding.height, accuracy: 0.0001)
 
@@ -1707,7 +1741,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(textRect.minY, field.bounds.minY + largePadding.height, accuracy: 0.0001)
         XCTAssertEqual(
             textRect.width,
-            field.bounds.width - 2 * largePadding.width,
+            field.bounds.width - largePadding.width - (largePadding.width - 2),
             accuracy: 0.0001
         )
         XCTAssertEqual(
@@ -1741,6 +1775,11 @@ final class AnnotationTests: XCTestCase {
         try assertBubbleLayer(field, color: bubbleColor, radius: 0.35 * 48)
         let updatedCell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
         XCTAssertEqual(updatedCell.textInsets.left, smallPadding.width, accuracy: 0.0001)
+        XCTAssertEqual(
+            updatedCell.textInsets.right,
+            smallPadding.width - 2,
+            accuracy: 0.0001
+        )
 
         // A live colour change re-tints the open bubble.
         let newColor = NSColor(srgbRed: 0.9, green: 0.1, blue: 0.2, alpha: 1)
@@ -1753,6 +1792,63 @@ final class AnnotationTests: XCTestCase {
         )
         try assertBubbleLayer(field, color: newColor, radius: 0.35 * 48)
         XCTAssertEqual(field.textColor, .white)
+    }
+
+    func testInlineTextFieldRehomesTheFieldEditorOnFontChange() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let overlay = TextEditingOverlay()
+        let anchor = CGPoint(x: 320, y: 300)
+        let largeFont = NSFont.systemFont(ofSize: 240)
+        let smallFont = NSFont.systemFont(ofSize: 48)
+        let largePadding = CGSize(width: 0.4 * 240, height: 0.25 * 240)
+        let smallPadding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+
+        overlay.begin(
+            at: anchor,
+            in: host,
+            text: "Hello",
+            font: largeFont,
+            textColor: .white,
+            background: .green,
+            padding: largePadding,
+            cornerRadius: 0.35 * 240,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+
+        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let editor = try XCTUnwrap(
+            field.currentEditor() as? NSTextView,
+            "a window-backed field creates a field editor"
+        )
+
+        overlay.update(
+            font: smallFont,
+            textColor: .white,
+            background: .green,
+            padding: smallPadding,
+            cornerRadius: 0.35 * 48
+        )
+
+        // The editor must follow the shrunken field's text rect instead of
+        // keeping the frame captured at `begin`.
+        let textRect = try XCTUnwrap(field.cell?.drawingRect(forBounds: field.bounds))
+        let expected = try XCTUnwrap(host.convert(textRect, from: field))
+        let editorInHost = try XCTUnwrap(editor.superview?.convert(editor.frame, to: host))
+        XCTAssertEqual(editorInHost.origin.x, expected.origin.x, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.origin.y, expected.origin.y, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.size.width, expected.size.width, accuracy: 0.0001)
+        XCTAssertEqual(editorInHost.size.height, expected.size.height, accuracy: 0.0001)
     }
 
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
