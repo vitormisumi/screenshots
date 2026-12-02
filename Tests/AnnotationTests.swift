@@ -1602,46 +1602,157 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(state.canUndo, "option edits stay undo-neutral")
     }
 
-    func testInlineTextFieldFrameFollowsTheFontBothWays() throws {
+    func testInlineTextFieldFrameIncludesTheBubblePaddingBothWays() throws {
         let smallFont = NSFont.systemFont(ofSize: 48)
         let largeFont = NSFont.systemFont(ofSize: 240)
+        let smallPadding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+        let largePadding = CGSize(width: 0.4 * 240, height: 0.25 * 240)
 
-        let small = TextEditingOverlay.fieldFrame(text: "Hello", font: smallFont)
-        let large = TextEditingOverlay.fieldFrame(text: "Hello", font: largeFont)
+        let small = TextEditingOverlay.fieldFrame(
+            text: "Hello",
+            font: smallFont,
+            padding: smallPadding
+        )
+        let large = TextEditingOverlay.fieldFrame(
+            text: "Hello",
+            font: largeFont,
+            padding: largePadding
+        )
+
+        let smallGlyphs = ("Hello" as NSString).size(withAttributes: [.font: smallFont])
+        let largeGlyphs = ("Hello" as NSString).size(withAttributes: [.font: largeFont])
+        let smallLine = ceil(smallFont.ascender - smallFont.descender + smallFont.leading)
+        let largeLine = ceil(largeFont.ascender - largeFont.descender + largeFont.leading)
+
+        // The frame is the glyph box plus the bubble padding on both sides.
+        XCTAssertEqual(
+            small.width,
+            ceil(smallGlyphs.width) + 2 * smallPadding.width,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            small.height,
+            max(ceil(smallGlyphs.height), smallLine) + 2 * smallPadding.height,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            large.width,
+            ceil(largeGlyphs.width) + 2 * largePadding.width,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            large.height,
+            max(ceil(largeGlyphs.height), largeLine) + 2 * largePadding.height,
+            accuracy: 0.0001
+        )
         XCTAssertGreaterThan(large.width, small.width)
         XCTAssertGreaterThan(large.height, small.height)
 
-        let empty = TextEditingOverlay.fieldFrame(text: "", font: smallFont)
-        XCTAssertGreaterThanOrEqual(empty.width, 50, "empty text keeps a 40 pt minimum plus padding")
-        XCTAssertGreaterThanOrEqual(
-            empty.height,
-            ceil(smallFont.ascender - smallFont.descender + smallFont.leading)
+        let empty = TextEditingOverlay.fieldFrame(
+            text: "",
+            font: smallFont,
+            padding: smallPadding
         )
+        XCTAssertGreaterThanOrEqual(empty.width, 2 * smallPadding.width)
+        XCTAssertGreaterThanOrEqual(empty.height, smallLine + 2 * smallPadding.height)
+    }
 
-        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 300))
+    func testInlineTextFieldTracksTheBubbleStyleAndKeepsTheGlyphAnchor() throws {
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
         let overlay = TextEditingOverlay()
+        let anchor = CGPoint(x: 320, y: 300)
+        let largeFont = NSFont.systemFont(ofSize: 240)
+        let smallFont = NSFont.systemFont(ofSize: 48)
+        let largePadding = CGSize(width: 0.4 * 240, height: 0.25 * 240)
+        let smallPadding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+        let bubbleColor = NSColor(srgbRed: 0.2, green: 0.6, blue: 0.3, alpha: 1)
+
         overlay.begin(
-            at: CGPoint(x: 20, y: 30),
+            at: anchor,
             in: host,
             text: "Hello",
             font: largeFont,
-            color: .black,
+            textColor: .white,
+            background: bubbleColor,
+            padding: largePadding,
+            cornerRadius: 0.35 * 240,
             onCommit: { _ in },
             onCancel: {}
         )
-        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
-        XCTAssertEqual(field.frame.size, large.size)
 
-        overlay.update(font: smallFont, color: .red)
-        XCTAssertEqual(field.frame.size, small.size, "the frame shrinks back with the font")
-        XCTAssertEqual(field.frame.origin, CGPoint(x: 18, y: 29))
-        XCTAssertEqual(field.font?.pointSize, 48)
-        XCTAssertEqual(field.textColor, .red)
-        XCTAssertGreaterThanOrEqual(
-            field.frame.height,
-            ceil(smallFont.ascender - smallFont.descender + smallFont.leading),
-            "the line height is not clipped"
+        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let largeFrame = TextEditingOverlay.fieldFrame(
+            text: "Hello",
+            font: largeFont,
+            padding: largePadding
         )
+        XCTAssertEqual(field.frame.size, largeFrame.size)
+        XCTAssertEqual(
+            field.frame.origin,
+            CGPoint(x: anchor.x - largePadding.width, y: anchor.y - largePadding.height),
+            "the frame grows outwards from the glyph anchor"
+        )
+        XCTAssertEqual(field.textColor, .white)
+        XCTAssertTrue(field.wantsLayer, "the bubble is the field's layer background")
+        try assertBubbleLayer(field, color: bubbleColor, radius: 0.35 * 240)
+
+        let cell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
+        XCTAssertEqual(cell.textInsets.left, largePadding.width, accuracy: 0.0001)
+        XCTAssertEqual(cell.textInsets.right, largePadding.width, accuracy: 0.0001)
+        XCTAssertEqual(cell.textInsets.top, largePadding.height, accuracy: 0.0001)
+        XCTAssertEqual(cell.textInsets.bottom, largePadding.height, accuracy: 0.0001)
+
+        let textRect = cell.drawingRect(forBounds: field.bounds)
+        XCTAssertEqual(textRect.minX, field.bounds.minX + largePadding.width, accuracy: 0.0001)
+        XCTAssertEqual(textRect.minY, field.bounds.minY + largePadding.height, accuracy: 0.0001)
+        XCTAssertEqual(
+            textRect.width,
+            field.bounds.width - 2 * largePadding.width,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            textRect.height,
+            field.bounds.height - 2 * largePadding.height,
+            accuracy: 0.0001
+        )
+
+        // Shrinking recomputes the size and, because the glyph anchor is
+        // fixed, moves the origin in by the padding delta.
+        overlay.update(
+            font: smallFont,
+            textColor: .white,
+            background: bubbleColor,
+            padding: smallPadding,
+            cornerRadius: 0.35 * 48
+        )
+        let smallFrame = TextEditingOverlay.fieldFrame(
+            text: "Hello",
+            font: smallFont,
+            padding: smallPadding
+        )
+        XCTAssertEqual(field.frame.size, smallFrame.size, "the frame shrinks back with the font")
+        XCTAssertEqual(
+            field.frame.origin,
+            CGPoint(x: anchor.x - smallPadding.width, y: anchor.y - smallPadding.height)
+        )
+        XCTAssertGreaterThan(field.frame.minX, anchor.x - largePadding.width)
+        XCTAssertGreaterThan(field.frame.minY, anchor.y - largePadding.height)
+        XCTAssertEqual(field.font?.pointSize, 48)
+        try assertBubbleLayer(field, color: bubbleColor, radius: 0.35 * 48)
+        let updatedCell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
+        XCTAssertEqual(updatedCell.textInsets.left, smallPadding.width, accuracy: 0.0001)
+
+        // A live colour change re-tints the open bubble.
+        let newColor = NSColor(srgbRed: 0.9, green: 0.1, blue: 0.2, alpha: 1)
+        overlay.update(
+            font: smallFont,
+            textColor: .white,
+            background: newColor,
+            padding: smallPadding,
+            cornerRadius: 0.35 * 48
+        )
+        try assertBubbleLayer(field, color: newColor, radius: 0.35 * 48)
+        XCTAssertEqual(field.textColor, .white)
     }
 
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
@@ -1666,6 +1777,56 @@ final class AnnotationTests: XCTestCase {
             96,
             "new counters use the selected size"
         )
+    }
+
+    func testTextToolClickPlacesTextAndSwitchesToPointer() throws {
+        let state = try makeState()
+        state.tool = .text
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+
+        XCTAssertEqual(state.tool, .pointer, "placing text switches the tool to Pointer")
+        let text = try XCTUnwrap(state.annotations.last)
+        XCTAssertEqual(state.annotations.count, 1)
+        XCTAssertEqual(text.kind, .text)
+        XCTAssertEqual(canvas.editingTextID, text.id, "the field stays open after the switch")
+        XCTAssertTrue(state.isInlineTextEditing, "the gesture keeps editing")
+        XCTAssertTrue(canvas.subviews.contains { $0 is NSTextField })
+    }
+
+    func testTextToolClickOnExistingTextReEditsAndSwitchesToPointer() throws {
+        let state = try makeState()
+        // The zero-location press maps to (100, 75); this bubble covers it.
+        let text = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 90, y: 70)],
+            fontSize: 48,
+            text: "Hi"
+        )
+        state.annotations = [text]
+        state.tool = .text
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+
+        XCTAssertEqual(state.tool, .pointer, "a Text-tool re-edit switches to Pointer")
+        XCTAssertEqual(state.annotations.count, 1, "no second annotation is stacked")
+        XCTAssertEqual(canvas.editingTextID, text.id, "the existing text is re-opened")
+        XCTAssertTrue(state.isInlineTextEditing)
+        let field = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertEqual(field.stringValue, "Hi")
+    }
+
+    func testPointerToolClickStillDoesNotCreateText() throws {
+        let state = try makeState()
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+
+        XCTAssertEqual(state.tool, .pointer, "pointer behaviour is unchanged")
+        XCTAssertTrue(state.annotations.isEmpty)
+        XCTAssertNil(canvas.editingTextID)
     }
 
     func testRulerLabelRoundsImagePixelsAndIgnoresTheViewScale() throws {
@@ -2090,26 +2251,11 @@ final class AnnotationTests: XCTestCase {
             text: "Hi"
         )
         let state = try makeState(width: 200, height: 160)
-
-        // Draw the annotation layer on its own transparent context so the
-        // bubble fill is distinguishable from untouched pixels.
-        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try XCTUnwrap(CGContext(
-            data: nil,
-            width: 200,
-            height: 160,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.clear(CGRect(x: 0, y: 0, width: 200, height: 160))
-        context.saveGState()
-        context.translateBy(x: 0, y: 160)
-        context.scaleBy(x: 1, y: -1)
-        AnnotationRenderer.draw([text], in: context, image: state.image)
-        context.restoreGState()
-        let layer = try XCTUnwrap(context.makeImage())
+        let layer = try renderAnnotationLayer(
+            [text],
+            size: CGSize(width: 200, height: 160),
+            image: state.image
+        )
 
         let glyphs = text.textBounds
         let bubble = CGRect(
@@ -2141,17 +2287,81 @@ final class AnnotationTests: XCTestCase {
             "below the tail stays transparent"
         )
 
-        // Glyph pixels inside the bubble are white.
+        // Glyph pixels inside the bubble are white. Their leftmost column is
+        // the glyph box origin, not a centred run: the padding just left of it
+        // still shows the bubble colour.
         var whiteGlyphFound = false
+        var glyphMinX = Int.max
         for x in Int(glyphs.minX)..<Int(glyphs.maxX) {
             for y in Int(glyphs.minY)..<Int(glyphs.maxY) {
                 let sample = pixel(layer, x: x, y: y)
                 if sample.r > 240, sample.g > 240, sample.b > 240, sample.a == 255 {
                     whiteGlyphFound = true
+                    glyphMinX = min(glyphMinX, x)
                 }
             }
         }
         XCTAssertTrue(whiteGlyphFound, "the glyphs are drawn white on the bubble")
+        XCTAssertNotEqual(glyphMinX, Int.max)
+        XCTAssertLessThanOrEqual(
+            abs(glyphMinX - Int(glyphs.minX)),
+            4,
+            "the glyphs start at the glyph box origin, not inside it"
+        )
+        XCTAssertTrue(
+            isRed(pixel(layer, x: glyphMinX - 2, y: Int(glyphs.midY))),
+            "the padding just left of the first glyph pixel is still bubble colour"
+        )
+    }
+
+    func testTextRendersAtLargeFontInsideTheBubbleWithTheTail() throws {
+        let text = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 40, y: 40)],
+            color: annotationRed,
+            fontSize: 240,
+            text: "Hi"
+        )
+        let size = CGSize(width: 600, height: 600)
+        let state = try makeState(width: 600, height: 600)
+        let layer = try renderAnnotationLayer([text], size: size, image: state.image)
+
+        let bubble = text.textBubbleRect
+        let tailLength = 0.35 * 240
+        XCTAssertLessThanOrEqual(bubble.maxX, size.width)
+        XCTAssertLessThanOrEqual(bubble.maxY + tailLength, size.height)
+
+        // Every white pixel on the transparent layer is a glyph pixel, and it
+        // stays inside the bubble: the 240 pt glyph image is not clipped or
+        // spilled into the padding.
+        let bytes = rgbaBytes(of: layer)
+        var whitePixels = 0
+        for x in 0..<layer.width {
+            for y in 0..<layer.height {
+                let sample = pixel(bytes, width: layer.width, x: x, y: y)
+                guard sample.r > 240, sample.g > 240, sample.b > 240, sample.a == 255 else {
+                    continue
+                }
+                whitePixels += 1
+                XCTAssertTrue(
+                    bubble.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)),
+                    "glyph pixel (\(x), \(y)) stays inside the bubble"
+                )
+            }
+        }
+        XCTAssertGreaterThan(whitePixels, 1_000, "the glyphs still render at 240 pt")
+
+        // The tail hangs below the bubble with the same fill.
+        XCTAssertTrue(
+            isRed(pixel(layer, x: Int(bubble.midX), y: Int(bubble.maxY + tailLength / 2))),
+            "the tail is visible below the large bubble"
+        )
+        XCTAssertEqual(
+            pixel(layer, x: Int(bubble.midX), y: Int(bubble.maxY + tailLength) + 6).a,
+            0,
+            "nothing is drawn past the tail tip"
+        )
+        XCTAssertTrue(text.bounds.contains(CGPoint(x: bubble.midX, y: bubble.maxY + 1)))
     }
 
     func testTextRendersUpright() throws {
@@ -2391,7 +2601,35 @@ final class AnnotationTests: XCTestCase {
         let a: Int
     }
 
-    private func pixel(_ image: CGImage, x: Int, y: Int) -> Pixel {
+    /// Draws just the annotation layer on a transparent context, so a bubble
+    /// fill and its glyphs can be told apart from untouched pixels.
+    private func renderAnnotationLayer(
+        _ annotations: [Annotation],
+        size: CGSize,
+        image: CGImage
+    ) throws -> CGImage {
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: Int(size.width),
+            height: Int(size.height),
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(origin: .zero, size: size))
+        context.saveGState()
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.draw(annotations, in: context, image: image)
+        context.restoreGState()
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    /// Reads an image into an sRGB RGBA buffer once, for scans that sample
+    /// thousands of pixels.
+    private func rgbaBytes(of image: CGImage) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         bytes.withUnsafeMutableBytes { buffer in
@@ -2406,7 +2644,11 @@ final class AnnotationTests: XCTestCase {
             )!
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
-        let index = (y * image.width + x) * 4
+        return bytes
+    }
+
+    private func pixel(_ bytes: [UInt8], width: Int, x: Int, y: Int) -> Pixel {
+        let index = (y * width + x) * 4
         return Pixel(
             r: Int(bytes[index]),
             g: Int(bytes[index + 1]),
@@ -2415,11 +2657,38 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
-    private func isRed(_ pixel: Pixel) -> Bool {
-        pixel.r > 200 && pixel.g < 80 && pixel.b < 80
+    private func pixel(_ image: CGImage, x: Int, y: Int) -> Pixel {
+        pixel(rgbaBytes(of: image), width: image.width, x: x, y: y)
     }
 
-    private func isWhite(_ pixel: Pixel) -> Bool {
-        pixel.r > 240 && pixel.g > 240 && pixel.b > 240
+    private func assertBubbleLayer(
+        _ field: NSTextField,
+        color: NSColor,
+        radius: CGFloat,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let layer = try XCTUnwrap(field.layer, "the field has a bubble layer", file: file, line: line)
+        let background = try XCTUnwrap(
+            layer.backgroundColor,
+            "the bubble layer has a fill",
+            file: file,
+            line: line
+        )
+        let actual = try XCTUnwrap(
+            NSColor(cgColor: background)?.usingColorSpace(.sRGB),
+            file: file,
+            line: line
+        )
+        let expected = try XCTUnwrap(color.usingColorSpace(.sRGB), file: file, line: line)
+        XCTAssertEqual(actual.redComponent, expected.redComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(actual.alphaComponent, expected.alphaComponent, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(layer.cornerRadius, radius, accuracy: 0.0001, file: file, line: line)
+    }
+
+    private func isRed(_ pixel: Pixel) -> Bool {
+        pixel.r > 200 && pixel.g < 80 && pixel.b < 80
     }
 }

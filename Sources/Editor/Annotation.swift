@@ -333,6 +333,13 @@ struct Annotation: Identifiable, Equatable {
         fontSize * 0.35
     }
 
+    /// The bubble padding in view points at `scale` (points per image pixel):
+    /// 0.4 × the font size horizontally, 0.25 × vertically. The inline field
+    /// uses the same ratios so its text inset matches the committed bubble.
+    func textBubblePadding(scaledBy scale: CGFloat) -> CGSize {
+        CGSize(width: fontSize * 0.4 * scale, height: fontSize * 0.25 * scale)
+    }
+
     /// The tail below the bubble: its base sits on the bubble's bottom edge,
     /// centred, half-width 0.22 × the font size, and its tip hangs 0.35 × the
     /// font size below the edge. Drawn with the bubble's fill.

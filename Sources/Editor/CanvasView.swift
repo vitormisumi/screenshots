@@ -491,15 +491,19 @@ final class CanvasView: NSView {
             pointerDown(at: imagePoint(for: event))
         case .text:
             // Re-edit an existing text annotation instead of stacking a new
-            // empty one on top of it.
+            // empty one on top of it. The press switches to the pointer tool
+            // once the field is presented, so the editing focus is kept and
+            // Pointer behaviour (and its no-op option defaults) takes over.
             if let text = state.textAnnotation(
                 at: imagePoint(for: event),
                 tolerance: hitTolerance
             ) {
                 beginTextEditing(text)
+                state.tool = .pointer
                 return
             }
             addTextAnnotation(at: point)
+            state.tool = .pointer
             return
         default:
             // Every drawing tool picks up a counter under the press instead of
@@ -726,7 +730,10 @@ final class CanvasView: NSView {
         state.isInlineTextEditing = true
         let layout = layout
         let scale = max(layout.scale, 0.0001)
-        let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
+        let fontSize = max(annotation.fontSize * scale, 9)
+        let font = NSFont.systemFont(ofSize: fontSize)
+        let padding = annotation.textBubblePadding(scaledBy: scale)
+        let cornerRadius = annotation.textBubbleCornerRadius * scale
         let origin = annotation.points.first ?? .zero
         let point = CGPoint(
             x: layout.origin.x + origin.x * scale,
@@ -737,7 +744,10 @@ final class CanvasView: NSView {
             in: self,
             text: annotation.text,
             font: font,
-            color: annotation.color,
+            textColor: .white,
+            background: annotation.color,
+            padding: padding,
+            cornerRadius: cornerRadius,
             onCommit: { [weak self] text in
                 self?.finishTextEditing(commit: text)
             },
@@ -758,7 +768,13 @@ final class CanvasView: NSView {
         }
         let scale = max(layout.scale, 0.0001)
         let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
-        textOverlay.update(font: font, color: annotation.color)
+        textOverlay.update(
+            font: font,
+            textColor: .white,
+            background: annotation.color,
+            padding: annotation.textBubblePadding(scaledBy: scale),
+            cornerRadius: annotation.textBubbleCornerRadius * scale
+        )
     }
 
     /// One undo step per commit. Cancelling a new, empty annotation removes it;

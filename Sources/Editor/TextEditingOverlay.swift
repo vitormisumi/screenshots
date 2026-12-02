@@ -2,81 +2,174 @@ import AppKit
 
 /// A single-line inline editor placed over the canvas for the text tool.
 /// Return commits, Esc cancels, and losing focus commits.
+///
+/// The field is styled as the committed bubble: its frame is the glyph box
+/// plus the bubble padding, its layer paints the bubble colour and corner
+/// radius, and the text starts at the same inset the renderer uses.
 @MainActor
 final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
+    /// Keeps the field's text inside the bubble padding instead of the whole
+    /// cell bounds. The same inset drives drawing, the field editor and the
+    /// caret, so the editing glyphs sit where the committed glyphs will.
+    final class InsetTextFieldCell: NSTextFieldCell {
+        var textInsets = NSEdgeInsets()
+
+        override func drawingRect(forBounds rect: NSRect) -> NSRect {
+            inset(rect)
+        }
+
+        override func titleRect(forBounds rect: NSRect) -> NSRect {
+            inset(rect)
+        }
+
+        override func edit(
+            withFrame rect: NSRect,
+            in controlView: NSView,
+            editor textObj: NSText,
+            delegate: Any?,
+            event: NSEvent?
+        ) {
+            super.edit(
+                withFrame: inset(rect),
+                in: controlView,
+                editor: textObj,
+                delegate: delegate,
+                event: event
+            )
+        }
+
+        override func select(
+            withFrame rect: NSRect,
+            in controlView: NSView,
+            editor textObj: NSText,
+            delegate: Any?,
+            start selStart: Int,
+            length selLength: Int
+        ) {
+            super.select(
+                withFrame: inset(rect),
+                in: controlView,
+                editor: textObj,
+                delegate: delegate,
+                start: selStart,
+                length: selLength
+            )
+        }
+
+        private func inset(_ rect: NSRect) -> NSRect {
+            NSRect(
+                x: rect.minX + textInsets.left,
+                y: rect.minY + textInsets.top,
+                width: max(rect.width - textInsets.left - textInsets.right, 0),
+                height: max(rect.height - textInsets.top - textInsets.bottom, 0)
+            )
+        }
+    }
+
     private var field: NSTextField?
+    /// The glyph point (`annotation.points[0]` in view points). The frame is
+    /// rebuilt around it on every size change, so growth pushes the bubble
+    /// outwards instead of moving the text.
+    private var glyphAnchor: CGPoint?
     private var onCommit: ((String) -> Void)?
     private var onCancel: (() -> Void)?
     private var finished = false
 
     var isEditing: Bool { field != nil }
 
-    /// The field frame for `text` and `font`, with a zero origin. The width has
-    /// a 40 pt minimum plus 10 pt padding; the height always fits the line.
-    static func fieldFrame(text: String, font: NSFont) -> CGRect {
+    /// The bubble frame for `text` and `font`, with a zero origin: the glyph
+    /// box plus `padding` on both sides. The single sizing source for `begin`,
+    /// `update` and the tests, so the inline field and the committed bubble
+    /// agree.
+    static func fieldFrame(text: String, font: NSFont, padding: CGSize) -> CGRect {
         let measured = (text.isEmpty ? " " : text as NSString)
             .size(withAttributes: [.font: font])
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let glyphBox = CGSize(
+            width: max(ceil(measured.width), 1),
+            height: max(lineHeight, ceil(measured.height))
+        )
         return CGRect(
             x: 0,
             y: 0,
-            width: max(ceil(measured.width), 40) + 10,
-            height: max(lineHeight, ceil(measured.height)) + 4
+            width: glyphBox.width + 2 * padding.width,
+            height: glyphBox.height + 2 * padding.height
         )
     }
 
     /// Applies a live font/colour change from the option bar. The frame is
-    /// recomputed from the current text and font, so shrinking removes the
-    /// larger size instead of retaining it.
-    func update(font: NSFont, color: NSColor? = nil) {
-        guard let field else { return }
+    /// recomputed from the glyph anchor and the current text, so shrinking
+    /// removes the larger size instead of retaining it, and the bubble grows
+    /// left/up from the fixed glyph point.
+    func update(
+        font: NSFont,
+        textColor: NSColor,
+        background: NSColor,
+        padding: CGSize,
+        cornerRadius: CGFloat
+    ) {
+        guard let field, let glyphAnchor else { return }
         field.font = font
-        if let color {
-            field.textColor = color
-        }
+        field.textColor = textColor
+        applyBubble(to: field, background: background, cornerRadius: cornerRadius, padding: padding)
+
         if let editor = field.currentEditor() as? NSTextView {
             editor.font = font
-            if let color {
-                editor.textColor = color
-            }
+            editor.textColor = textColor
         }
 
-        let frame = Self.fieldFrame(text: field.stringValue, font: font)
-        field.frame = CGRect(origin: field.frame.origin, size: frame.size)
+        let size = Self.fieldFrame(text: field.stringValue, font: font, padding: padding).size
+        field.frame = CGRect(
+            x: glyphAnchor.x - padding.width,
+            y: glyphAnchor.y - padding.height,
+            width: size.width,
+            height: size.height
+        )
     }
 
-    /// Opens the field with its top-left at `point` in `view`'s coordinates.
+    /// Opens the field around the glyph anchor `point` in `view`'s
+    /// coordinates: `point` is the glyph box origin, so the frame starts one
+    /// padding above and to its left.
     func begin(
         at point: CGPoint,
         in view: NSView,
         text: String,
         font: NSFont,
-        color: NSColor,
+        textColor: NSColor,
+        background: NSColor,
+        padding: CGSize,
+        cornerRadius: CGFloat,
         onCommit: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
         cancelPending()
 
-        let size = Self.fieldFrame(text: text, font: font).size
+        let size = Self.fieldFrame(text: text, font: font, padding: padding).size
         let frame = CGRect(
-            x: point.x - 2,
-            y: point.y - 1,
+            x: point.x - padding.width,
+            y: point.y - padding.height,
             width: size.width,
             height: size.height
         )
         let field = NSTextField(frame: frame)
+        let cell = InsetTextFieldCell()
+        cell.isBordered = false
+        cell.drawsBackground = false
+        cell.wraps = false
+        cell.isScrollable = true
+        field.cell = cell
         field.stringValue = text
         field.font = font
-        field.textColor = color
+        field.textColor = textColor
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.usesSingleLineMode = true
-        field.cell?.wraps = false
-        field.cell?.isScrollable = true
         field.delegate = self
+        applyBubble(to: field, background: background, cornerRadius: cornerRadius, padding: padding)
 
         self.field = field
+        self.glyphAnchor = point
         self.onCommit = onCommit
         self.onCancel = onCancel
         finished = false
@@ -106,6 +199,29 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         finish(commit: true)
     }
 
+    /// Paints the field's layer as the bubble and gives the cell the same text
+    /// inset the renderer uses. The background is transparent so the layer
+    /// shows through.
+    private func applyBubble(
+        to field: NSTextField,
+        background: NSColor,
+        cornerRadius: CGFloat,
+        padding: CGSize
+    ) {
+        field.wantsLayer = true
+        field.layer?.backgroundColor = background.cgColor
+        field.layer?.cornerRadius = cornerRadius
+        field.layer?.masksToBounds = true
+        if let cell = field.cell as? InsetTextFieldCell {
+            cell.textInsets = NSEdgeInsets(
+                top: padding.height,
+                left: padding.width,
+                bottom: padding.height,
+                right: padding.width
+            )
+        }
+    }
+
     private func finish(commit: Bool) {
         guard !finished, let field else { return }
         finished = true
@@ -116,6 +232,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         self.onCommit = nil
         self.onCancel = nil
         self.field = nil
+        self.glyphAnchor = nil
 
         field.delegate = nil
         field.removeFromSuperview()
@@ -132,6 +249,7 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         field.delegate = nil
         field.removeFromSuperview()
         self.field = nil
+        glyphAnchor = nil
         onCommit = nil
         onCancel = nil
     }
