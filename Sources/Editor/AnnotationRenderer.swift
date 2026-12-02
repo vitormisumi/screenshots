@@ -193,7 +193,8 @@ enum AnnotationRenderer {
 
     /// Text draws as a filled bubble in the annotation colour with white
     /// glyphs on top. The annotation colour is the bubble fill, not the glyph
-    /// colour; the glyph box still starts at `points[0]`.
+    /// colour; the bubble is centred on `points[0]` and the glyphs draw from
+    /// the bubble's padded glyph origin.
     private static func drawText(_ annotation: Annotation, in context: CGContext) {
         guard !annotation.text.isEmpty else { return }
 
@@ -231,7 +232,7 @@ enum AnnotationRenderer {
             annotation.text,
             font: annotation.textFont,
             color: .white,
-            at: annotation.points.first ?? .zero,
+            at: annotation.textGlyphOrigin,
             in: context
         )
     }

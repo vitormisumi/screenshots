@@ -314,18 +314,41 @@ struct Annotation: Identifiable, Equatable {
     }
 
     var textBounds: CGRect {
-        let origin = points.first ?? .zero
+        CGRect(origin: textGlyphOrigin, size: textGlyphSize)
+    }
+
+    /// The measured glyph box size: at least one point wide, at least a line
+    /// height tall so empty text still has a usable frame.
+    var textGlyphSize: CGSize {
         let measurement = textMeasurement
+        return CGSize(width: max(measurement.width, 1), height: measurement.height)
+    }
+
+    /// The bubble behind the glyphs, centred on `points[0]` (the click point):
+    /// the glyph box grown by the approved padding of 0.4 × the font size
+    /// horizontally and 0.25 × vertically.
+    var textBubbleRect: CGRect {
+        let size = textGlyphSize
+        let center = points.first ?? .zero
+        let width = size.width + fontSize * 0.8
+        let height = size.height + fontSize * 0.5
         return CGRect(
-            origin: origin,
-            size: CGSize(width: max(measurement.width, 1), height: measurement.height)
+            x: center.x - width / 2,
+            y: center.y - height / 2,
+            width: width,
+            height: height
         )
     }
 
-    /// The bubble behind the glyphs: the glyph box grown by the approved
-    /// padding of 0.4 × the font size horizontally and 0.25 × vertically.
-    var textBubbleRect: CGRect {
-        textBounds.insetBy(dx: -fontSize * 0.4, dy: -fontSize * 0.25)
+    /// The top-left corner the renderer draws the glyphs at: the bubble's
+    /// top-left plus the padding, so the glyphs stay centred as the text
+    /// changes width.
+    var textGlyphOrigin: CGPoint {
+        let bubble = textBubbleRect
+        return CGPoint(
+            x: bubble.minX + fontSize * 0.4,
+            y: bubble.minY + fontSize * 0.25
+        )
     }
 
     /// The bubble's corner radius: 0.35 × the font size.

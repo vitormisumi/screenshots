@@ -647,52 +647,66 @@ final class AnnotationTests: XCTestCase {
     // MARK: - Task 5 tools
 
     func testTextBoundsAndHitTestUseTheBubbleGeometry() {
+        let centre = CGPoint(x: 100, y: 100)
         let text = Annotation(
             kind: .text,
-            points: [CGPoint(x: 10, y: 20)],
+            points: [centre],
             fontSize: 24,
             text: "Hello"
         )
+        let bubble = text.textBubbleRect
         let glyphs = text.textBounds
 
+        // points[0] is the bubble centre, so bubble and glyph box are both
+        // centred on it.
+        XCTAssertEqual(bubble.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(bubble.midY, centre.y, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.midY, centre.y, accuracy: 0.0001)
         XCTAssertGreaterThan(glyphs.width, 0)
         XCTAssertGreaterThanOrEqual(glyphs.height, 24)
-        XCTAssertEqual(glyphs.minX, 10)
-        XCTAssertEqual(glyphs.minY, 20)
+        XCTAssertEqual(glyphs.minX, bubble.minX + 0.4 * 24, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.minY, bubble.minY + 0.25 * 24, accuracy: 0.0001)
 
         // The annotation bounds are the bubble plus the tail, not the glyph box.
-        XCTAssertEqual(text.bounds.minX, glyphs.minX - 0.4 * 24, accuracy: 0.0001)
-        XCTAssertEqual(text.bounds.minY, glyphs.minY - 0.25 * 24, accuracy: 0.0001)
-        XCTAssertEqual(text.bounds.maxY, glyphs.maxY + 0.25 * 24 + 0.35 * 24, accuracy: 0.0001)
-        XCTAssertTrue(text.hitTest(CGPoint(x: 12, y: 26), tolerance: 1))
-        XCTAssertFalse(text.hitTest(CGPoint(x: 10, y: 200), tolerance: 1))
+        XCTAssertEqual(text.bounds.minX, bubble.minX, accuracy: 0.0001)
+        XCTAssertEqual(text.bounds.minY, bubble.minY, accuracy: 0.0001)
+        XCTAssertEqual(text.bounds.maxY, bubble.maxY + 0.35 * 24, accuracy: 0.0001)
+        XCTAssertTrue(text.hitTest(centre, tolerance: 0))
+        XCTAssertFalse(text.hitTest(CGPoint(x: 100, y: 400), tolerance: 1))
         XCTAssertEqual(text.handlePoints, [])
     }
 
     func testTextBubbleGeometryMatchesTheApprovedFormulas() {
+        let centre = CGPoint(x: 100, y: 100)
         let text = Annotation(
             kind: .text,
-            points: [CGPoint(x: 20, y: 20)],
+            points: [centre],
             fontSize: 48,
             text: "Hi"
         )
         let glyphs = text.textBounds
         let bubble = text.textBubbleRect
 
-        // pX = 0.4 * 48, pY = 0.25 * 48, radius = 0.35 * 48.
-        XCTAssertEqual(bubble.minX, glyphs.minX - 19.2, accuracy: 0.0001)
-        XCTAssertEqual(bubble.minY, glyphs.minY - 12, accuracy: 0.0001)
-        XCTAssertEqual(bubble.maxX, glyphs.maxX + 19.2, accuracy: 0.0001)
-        XCTAssertEqual(bubble.maxY, glyphs.maxY + 12, accuracy: 0.0001)
+        // The bubble is centred on points[0] at glyph box + 2 × padding, with
+        // pX = 0.4 * 48 and pY = 0.25 * 48.
+        XCTAssertEqual(bubble.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(bubble.midY, centre.y, accuracy: 0.0001)
+        XCTAssertEqual(bubble.width, glyphs.width + 38.4, accuracy: 0.0001)
+        XCTAssertEqual(bubble.height, glyphs.height + 24, accuracy: 0.0001)
+
+        // The glyphs draw from the bubble's top-left plus the padding.
+        XCTAssertEqual(glyphs.minX, bubble.minX + 19.2, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.minY, bubble.minY + 12, accuracy: 0.0001)
         XCTAssertEqual(text.textBubbleCornerRadius, 16.8, accuracy: 0.0001)
 
         let tail = text.textTailPoints
         XCTAssertEqual(tail.count, 3)
-        XCTAssertEqual(tail[0].x, bubble.midX - 10.56, accuracy: 0.0001)
+        XCTAssertEqual(tail[0].x, 100 - 10.56, accuracy: 0.0001)
         XCTAssertEqual(tail[0].y, bubble.maxY, accuracy: 0.0001)
-        XCTAssertEqual(tail[1].x, bubble.midX + 10.56, accuracy: 0.0001)
+        XCTAssertEqual(tail[1].x, 100 + 10.56, accuracy: 0.0001)
         XCTAssertEqual(tail[1].y, bubble.maxY, accuracy: 0.0001)
-        XCTAssertEqual(tail[2].x, bubble.midX, accuracy: 0.0001)
+        XCTAssertEqual(tail[2].x, 100, accuracy: 0.0001)
         XCTAssertEqual(tail[2].y, bubble.maxY + 16.8, accuracy: 0.0001)
 
         XCTAssertEqual(text.bounds, text.textBubbleBounds)
@@ -701,74 +715,87 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(text.bounds.maxX, bubble.maxX)
         XCTAssertEqual(text.bounds.maxY, bubble.maxY + 16.8, accuracy: 0.0001)
         XCTAssertTrue(
-            text.bounds.contains(CGPoint(x: tail[2].x, y: tail[2].y - 1)),
+            text.bounds.contains(CGPoint(x: centre.x, y: tail[2].y - 1)),
             "bounds include the tail"
         )
     }
 
     func testTextBubbleScalesWithTheFontSize() {
-        let small = Annotation(kind: .text, points: [CGPoint(x: 20, y: 20)], fontSize: 48, text: "Hi")
-        let large = Annotation(kind: .text, points: [CGPoint(x: 20, y: 20)], fontSize: 96, text: "Hi")
+        let centre = CGPoint(x: 100, y: 100)
+        let small = Annotation(kind: .text, points: [centre], fontSize: 48, text: "Hi")
+        let large = Annotation(kind: .text, points: [centre], fontSize: 96, text: "Hi")
         let smallBubble = small.textBubbleRect
         let largeBubble = large.textBubbleRect
 
+        // Doubling the font keeps the bubble centred and doubles the padding.
+        XCTAssertEqual(smallBubble.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(smallBubble.midY, centre.y, accuracy: 0.0001)
+        XCTAssertEqual(largeBubble.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(largeBubble.midY, centre.y, accuracy: 0.0001)
         XCTAssertEqual(small.textBounds.minX - smallBubble.minX, 19.2, accuracy: 0.0001)
         XCTAssertEqual(large.textBounds.minX - largeBubble.minX, 38.4, accuracy: 0.0001)
         XCTAssertEqual(small.textBounds.minY - smallBubble.minY, 12, accuracy: 0.0001)
         XCTAssertEqual(large.textBounds.minY - largeBubble.minY, 24, accuracy: 0.0001)
+        XCTAssertEqual(
+            largeBubble.width - large.textBounds.width,
+            2 * (smallBubble.width - small.textBounds.width),
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            largeBubble.height - large.textBounds.height,
+            2 * (smallBubble.height - small.textBounds.height),
+            accuracy: 0.0001
+        )
         XCTAssertEqual(large.textBubbleCornerRadius, 33.6, accuracy: 0.0001)
 
         let smallTail = small.textTailPoints
         let largeTail = large.textTailPoints
-        XCTAssertEqual(largeTail[0].x, largeBubble.midX - 21.12, accuracy: 0.0001)
-        XCTAssertEqual(largeTail[1].x, largeBubble.midX + 21.12, accuracy: 0.0001)
+        XCTAssertEqual(largeTail[0].x, centre.x - 21.12, accuracy: 0.0001)
+        XCTAssertEqual(largeTail[1].x, centre.x + 21.12, accuracy: 0.0001)
+        XCTAssertEqual(largeTail[2].x, centre.x, accuracy: 0.0001)
         XCTAssertEqual(largeTail[2].y, largeBubble.maxY + 33.6, accuracy: 0.0001)
         XCTAssertEqual(largeBubble.midX - largeTail[0].x, 2 * (smallBubble.midX - smallTail[0].x), accuracy: 0.0001)
         XCTAssertEqual(largeTail[2].y - largeBubble.maxY, 2 * (smallTail[2].y - smallBubble.maxY), accuracy: 0.0001)
     }
 
     func testTextHitTestCoversTheBubblePaddingAndTail() {
+        let centre = CGPoint(x: 100, y: 100)
         let text = Annotation(
             kind: .text,
-            points: [CGPoint(x: 20, y: 20)],
+            points: [centre],
             fontSize: 48,
             text: "Hi"
         )
-        let glyphs = text.textBounds
-        let bubble = CGRect(
-            x: glyphs.minX - 0.4 * 48,
-            y: glyphs.minY - 0.25 * 48,
-            width: glyphs.width + 0.8 * 48,
-            height: glyphs.height + 0.5 * 48
-        )
+        let bubble = text.textBubbleRect
         let tailBaseY = bubble.maxY
         let tailTipY = bubble.maxY + 0.35 * 48
 
-        // Horizontal padding band, outside the glyph box.
-        XCTAssertTrue(text.hitTest(CGPoint(x: glyphs.minX - 10, y: glyphs.midY), tolerance: 0))
+        // Horizontal padding band, between the bubble's left edge and the
+        // centred glyph box.
+        XCTAssertTrue(text.hitTest(CGPoint(x: bubble.minX + 4, y: centre.y), tolerance: 0))
         // Vertical padding band.
-        XCTAssertTrue(text.hitTest(CGPoint(x: bubble.midX, y: glyphs.minY - 5), tolerance: 0))
+        XCTAssertTrue(text.hitTest(CGPoint(x: centre.x, y: bubble.minY + 4), tolerance: 0))
         // Inside the tail.
-        XCTAssertTrue(text.hitTest(CGPoint(x: bubble.midX, y: tailBaseY + 8), tolerance: 0))
+        XCTAssertTrue(text.hitTest(CGPoint(x: centre.x, y: tailBaseY + 8), tolerance: 0))
         // Outside both the bubble and the tail.
-        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.maxX + 40, y: bubble.midY), tolerance: 0))
-        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.midX, y: tailTipY + 40), tolerance: 0))
-        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.midX + 20, y: tailBaseY + 10), tolerance: 0))
+        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.maxX + 40, y: centre.y), tolerance: 0))
+        XCTAssertFalse(text.hitTest(CGPoint(x: centre.x, y: tailTipY + 40), tolerance: 0))
+        XCTAssertFalse(text.hitTest(CGPoint(x: centre.x + 20, y: tailBaseY + 10), tolerance: 0))
 
         // Tolerance applies to the bubble edge and to the tail edges.
-        XCTAssertTrue(text.hitTest(CGPoint(x: bubble.maxX + 3, y: bubble.midY), tolerance: 4))
-        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.maxX + 3, y: bubble.midY), tolerance: 1))
+        XCTAssertTrue(text.hitTest(CGPoint(x: bubble.maxX + 3, y: centre.y), tolerance: 4))
+        XCTAssertFalse(text.hitTest(CGPoint(x: bubble.maxX + 3, y: centre.y), tolerance: 1))
         XCTAssertTrue(
-            text.hitTest(CGPoint(x: bubble.midX + 20, y: tailBaseY + 10), tolerance: 20),
+            text.hitTest(CGPoint(x: centre.x + 20, y: tailBaseY + 10), tolerance: 20),
             "tolerance reaches the tail's sloping edge"
         )
         XCTAssertFalse(
-            text.hitTest(CGPoint(x: bubble.midX + 20, y: tailBaseY + 10), tolerance: 8)
+            text.hitTest(CGPoint(x: centre.x + 20, y: tailBaseY + 10), tolerance: 8)
         )
 
         // Empty text still has a bubble frame for the inline editor, but no hit.
-        let empty = Annotation(kind: .text, points: [CGPoint(x: 20, y: 20)], fontSize: 48)
-        XCTAssertFalse(empty.hitTest(CGPoint(x: 20, y: 20), tolerance: 8))
+        let empty = Annotation(kind: .text, points: [centre], fontSize: 48)
+        XCTAssertFalse(empty.hitTest(centre, tolerance: 8))
     }
 
     func testFinishTextEditingCommitsAndEmptyCommitRemoves() throws {
@@ -2432,53 +2459,54 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testTextRendersAsAColouredBubbleWithAWhiteTail() throws {
+        let centre = CGPoint(x: 100, y: 80)
         let text = Annotation(
             kind: .text,
-            points: [CGPoint(x: 20, y: 20)],
+            points: [centre],
             color: annotationRed,
             fontSize: 48,
             text: "Hi"
         )
+        let size = CGSize(width: 200, height: 160)
         let state = try makeState(width: 200, height: 160)
         let layer = try renderAnnotationLayer(
             [text],
-            size: CGSize(width: 200, height: 160),
+            size: size,
             image: state.image
         )
 
+        let bubble = text.textBubbleRect
         let glyphs = text.textBounds
-        let bubble = CGRect(
-            x: glyphs.minX - 0.4 * 48,
-            y: glyphs.minY - 0.25 * 48,
-            width: glyphs.width + 0.8 * 48,
-            height: glyphs.height + 0.5 * 48
-        )
 
-        // Horizontal padding band, outside the glyph box.
+        // The glyph box sits centred inside the bubble.
+        XCTAssertEqual(glyphs.midX, bubble.midX, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.midY, bubble.midY, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.midX, centre.x, accuracy: 0.0001)
+
+        // Left padding band, between the bubble's left edge and the glyph box.
         XCTAssertTrue(
-            isRed(pixel(layer, x: 10, y: Int(glyphs.midY))),
+            isRed(pixel(layer, x: Int(bubble.minX) + 4, y: Int(centre.y))),
             "the bubble fills the padding around the glyphs"
         )
         // Inside the tail.
         XCTAssertTrue(
-            isRed(pixel(layer, x: Int(bubble.midX), y: Int(bubble.maxY + 8))),
+            isRed(pixel(layer, x: Int(centre.x), y: Int(bubble.maxY + 8))),
             "the tail shares the bubble fill"
         )
         // Outside the bubble and the tail.
         XCTAssertEqual(
-            pixel(layer, x: Int(bubble.maxX) + 20, y: Int(glyphs.midY)).a,
+            pixel(layer, x: Int(bubble.minX) - 10, y: Int(centre.y)).a,
             0,
             "outside the bubble stays transparent"
         )
         XCTAssertEqual(
-            pixel(layer, x: Int(bubble.midX), y: Int(bubble.maxY + 40)).a,
+            pixel(layer, x: Int(centre.x), y: Int(bubble.maxY + 20)).a,
             0,
             "below the tail stays transparent"
         )
 
-        // Glyph pixels inside the bubble are white. Their leftmost column is
-        // the glyph box origin, not a centred run: the padding just left of it
-        // still shows the bubble colour.
+        // Glyph pixels inside the bubble are white and start at the derived
+        // glyph origin, not at the bubble's left edge.
         var whiteGlyphFound = false
         var glyphMinX = Int.max
         for x in Int(glyphs.minX)..<Int(glyphs.maxX) {
@@ -2495,18 +2523,90 @@ final class AnnotationTests: XCTestCase {
         XCTAssertLessThanOrEqual(
             abs(glyphMinX - Int(glyphs.minX)),
             4,
-            "the glyphs start at the glyph box origin, not inside it"
+            "the glyphs start at the derived glyph origin"
         )
         XCTAssertTrue(
-            isRed(pixel(layer, x: glyphMinX - 2, y: Int(glyphs.midY))),
+            isRed(pixel(layer, x: glyphMinX - 4, y: Int(centre.y))),
             "the padding just left of the first glyph pixel is still bubble colour"
         )
     }
 
+    func testTextGlyphsStayCentredOnTheAnchorAsTheStringWidthChanges() throws {
+        let centre = CGPoint(x: 120, y: 100)
+        let size = CGSize(width: 320, height: 220)
+        let state = try makeState(width: 320, height: 220)
+
+        func render(_ string: String) throws -> (layer: CGImage, annotation: Annotation) {
+            let text = Annotation(
+                kind: .text,
+                points: [centre],
+                color: annotationRed,
+                fontSize: 48,
+                text: string
+            )
+            return (try renderAnnotationLayer([text], size: size, image: state.image), text)
+        }
+
+        let hi = try render("Hi")
+        let hello = try render("Hello world")
+
+        // Both bubbles keep their midX on the click point, and the wider one
+        // grows symmetrically outwards.
+        XCTAssertEqual(hi.annotation.textBubbleRect.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(hello.annotation.textBubbleRect.midX, centre.x, accuracy: 0.0001)
+        XCTAssertLessThan(
+            hello.annotation.textBubbleRect.minX,
+            hi.annotation.textBubbleRect.minX,
+            "the wider bubble reaches further left"
+        )
+        XCTAssertGreaterThan(
+            hello.annotation.textBubbleRect.maxX,
+            hi.annotation.textBubbleRect.maxX,
+            "the wider bubble reaches further right"
+        )
+
+        func inkExtent(_ image: CGImage, bubble: CGRect) -> (min: Int, max: Int) {
+            let bytes = rgbaBytes(of: image)
+            var minX = Int.max
+            var maxX = Int.min
+            for x in Int(bubble.minX)..<Int(bubble.maxX) {
+                for y in Int(bubble.minY)..<Int(bubble.maxY) {
+                    let sample = pixel(bytes, width: image.width, x: x, y: y)
+                    guard sample.r > 240, sample.g > 240, sample.b > 240, sample.a == 255 else {
+                        continue
+                    }
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                }
+            }
+            return (minX, maxX)
+        }
+
+        let hiInk = inkExtent(hi.layer, bubble: hi.annotation.textBubbleRect)
+        let helloInk = inkExtent(hello.layer, bubble: hello.annotation.textBubbleRect)
+        XCTAssertNotEqual(hiInk.min, Int.max, "the short string renders glyphs")
+        XCTAssertNotEqual(helloInk.min, Int.max, "the long string renders glyphs")
+        XCTAssertLessThan(helloInk.min, hiInk.min, "the wider string's ink starts further left")
+        XCTAssertGreaterThan(helloInk.max, hiInk.max, "and ends further right")
+        XCTAssertEqual(
+            CGFloat(hiInk.min + hiInk.max) / 2,
+            centre.x,
+            accuracy: 12,
+            "the 'Hi' ink stays centred on the anchor"
+        )
+        XCTAssertEqual(
+            CGFloat(helloInk.min + helloInk.max) / 2,
+            centre.x,
+            accuracy: 12,
+            "the 'Hello world' ink stays centred on the anchor"
+        )
+    }
+
     func testTextRendersAtLargeFontInsideTheBubbleWithTheTail() throws {
+        let centre = CGPoint(x: 300, y: 280)
         let text = Annotation(
             kind: .text,
-            points: [CGPoint(x: 40, y: 40)],
+            points: [centre],
             color: annotationRed,
             fontSize: 240,
             text: "Hi"
@@ -2517,6 +2617,8 @@ final class AnnotationTests: XCTestCase {
 
         let bubble = text.textBubbleRect
         let tailLength = 0.35 * 240
+        XCTAssertEqual(bubble.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(bubble.midY, centre.y, accuracy: 0.0001)
         XCTAssertLessThanOrEqual(bubble.maxX, size.width)
         XCTAssertLessThanOrEqual(bubble.maxY + tailLength, size.height)
 
@@ -2554,10 +2656,11 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testTextRendersUpright() throws {
+        let centre = CGPoint(x: 80, y: 70)
         let state = try makeState(width: 160, height: 160)
         state.annotations = [Annotation(
             kind: .text,
-            points: [CGPoint(x: 40, y: 30)],
+            points: [centre],
             color: .black,
             fontSize: 64,
             text: "T"
@@ -2568,6 +2671,8 @@ final class AnnotationTests: XCTestCase {
         let glyphs = annotation.textBounds
         let font = annotation.textFont
         let glyphTop = Int(glyphs.minY) + Int((font.ascender - font.capHeight).rounded())
+        XCTAssertEqual(glyphs.midX, centre.x, accuracy: 0.0001)
+        XCTAssertEqual(glyphs.midY, centre.y, accuracy: 0.0001)
 
         // White glyph pixels against the dark bubble. Only the glyph box is
         // sampled, so the white page behind the bubble cannot count.
