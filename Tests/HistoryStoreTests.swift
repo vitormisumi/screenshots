@@ -89,6 +89,26 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.entries.map(\.id), expected)
     }
 
+    func testInsertRemovesNewPNGWhenJSONWriteFails() throws {
+        let store = HistoryStore(directory: directory)
+        let id = UUID()
+        let json = jsonURL(for: id)
+        try FileManager.default.createDirectory(at: json, withIntermediateDirectories: true)
+
+        XCTAssertThrowsError(
+            try store.insert(
+                image: try makeImage(width: 20, height: 10),
+                kind: .screen,
+                date: date(0),
+                id: id
+            )
+        )
+
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: id).path))
+        XCTAssertEqual(temporaryArtifacts(), [])
+    }
+
     // MARK: - Update
 
     func testUpdateImageRewritesPixelsAndMetadata() throws {
@@ -123,6 +143,57 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(decoded.width, 30)
         XCTAssertEqual(decoded.height, 12)
         XCTAssertNotEqual(try firstPixel(of: decoded), originalPixels)
+    }
+
+    func testUpdateImageRestoresOriginalPNGWhenJSONWriteFails() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(
+            image: try makeImage(width: 800, height: 600, red: 0.1, green: 0.2, blue: 0.9),
+            kind: .screen,
+            date: date(0)
+        )
+        let originalImage = try XCTUnwrap(store.image(for: entry.id))
+        let originalPixels = try firstPixel(of: originalImage)
+        let cachedBefore = try XCTUnwrap(store.thumbnail(for: entry.id))
+        XCTAssertEqual(cachedBefore.width, 400)
+        XCTAssertEqual(cachedBefore.height, 300)
+
+        let json = jsonURL(for: entry)
+        try FileManager.default.removeItem(at: json)
+        try FileManager.default.createDirectory(at: json, withIntermediateDirectories: true)
+
+        XCTAssertThrowsError(
+            try store.updateImage(
+                entryID: entry.id,
+                image: try makeImage(width: 400, height: 200, red: 0.9, green: 0.2, blue: 0.1),
+                date: date(60)
+            )
+        )
+
+        let onDisk = try XCTUnwrap(store.image(for: entry.id))
+        XCTAssertEqual(onDisk.width, 800)
+        XCTAssertEqual(onDisk.height, 600)
+        XCTAssertEqual(try firstPixel(of: onDisk), originalPixels)
+
+        let current = try XCTUnwrap(store.entries.first)
+        XCTAssertEqual(current.pixelWidth, 800)
+        XCTAssertEqual(current.pixelHeight, 600)
+        XCTAssertNil(current.editedAt)
+        XCTAssertEqual(current.createdAt, entry.createdAt)
+
+        let cachedAfter = try XCTUnwrap(store.thumbnail(for: entry.id))
+        XCTAssertEqual(cachedAfter.width, 400)
+        XCTAssertEqual(cachedAfter.height, 300)
+        XCTAssertEqual(try firstPixel(of: cachedAfter), originalPixels)
+
+        // A size that was not cached proves the thumbnail reflects the restored
+        // file rather than the failed edit.
+        let freshSize = try XCTUnwrap(store.thumbnail(for: entry.id, maxPixelSize: 200))
+        XCTAssertEqual(freshSize.width, 200)
+        XCTAssertEqual(freshSize.height, 150)
+        XCTAssertEqual(try firstPixel(of: freshSize), originalPixels)
+
+        XCTAssertEqual(temporaryArtifacts(), [])
     }
 
     func testUpdateImageInvalidatesCachedThumbnail() throws {
@@ -173,6 +244,17 @@ final class HistoryStoreTests: XCTestCase {
 
         XCTAssertEqual(store.entries.map(\.id), [entry.id])
         XCTAssertTrue(FileManager.default.fileExists(atPath: pngURL(for: entry).path))
+    }
+
+    func testDeleteToleratesMissingPNG() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(image: try makeImage(width: 10, height: 8), kind: .screen)
+        try FileManager.default.removeItem(at: pngURL(for: entry))
+
+        XCTAssertNoThrow(try store.delete(entryID: entry.id))
+
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: entry).path))
     }
 
     // MARK: - Prune
@@ -267,6 +349,40 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: inserted[0]).path))
     }
 
+    func testBackdatedInsertIsSortedAndPrunedFirst() throws {
+        let store = HistoryStore(directory: directory, limit: 10)
+        let newest = try store.insert(
+            image: try makeImage(width: 20, height: 10),
+            kind: .screen,
+            date: date(100)
+        )
+        let backdated = try store.insert(
+            image: try makeImage(width: 10, height: 20),
+            kind: .area,
+            date: date(-100)
+        )
+
+        XCTAssertEqual(store.entries.map(\.id), [newest.id, backdated.id])
+
+        try store.prune(limit: 1)
+
+        XCTAssertEqual(store.entries.map(\.id), [newest.id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: backdated).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: backdated).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pngURL(for: newest).path))
+    }
+
+    func testPruneToleratesMissingJSON() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(image: try makeImage(width: 10, height: 8), kind: .screen)
+        try FileManager.default.removeItem(at: jsonURL(for: entry))
+
+        XCTAssertNoThrow(try store.prune(limit: 0))
+
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: entry).path))
+    }
+
     // MARK: - Corrupted storage
 
     func testCorruptJSONAndMissingPNGAreSkipped() throws {
@@ -304,6 +420,80 @@ final class HistoryStoreTests: XCTestCase {
         )
     }
 
+    func testJSONWhoseFilenameDoesNotMatchItsIDIsIgnored() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(
+            image: try makeImage(width: 14, height: 9),
+            kind: .screen,
+            date: date(0)
+        )
+        let validJSON = try Data(contentsOf: jsonURL(for: entry))
+        let impostor = directory.appendingPathComponent("\(UUID().uuidString).json")
+        try validJSON.write(to: impostor)
+
+        let reloaded = HistoryStore(directory: directory)
+
+        XCTAssertEqual(reloaded.entries.map(\.id), [entry.id])
+        XCTAssertNotNil(reloaded.image(for: entry.id))
+    }
+
+    func testCorruptPNGStillLoadsWithValidSidecar() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(
+            image: try makeImage(width: 14, height: 9),
+            kind: .screen,
+            date: date(0)
+        )
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: pngURL(for: entry))
+
+        let reloaded = HistoryStore(directory: directory)
+
+        XCTAssertEqual(reloaded.entries.map(\.id), [entry.id])
+        XCTAssertNil(reloaded.image(for: entry.id))
+        XCTAssertNil(reloaded.thumbnail(for: entry.id))
+    }
+
+    // MARK: - Dates
+
+    func testSubsecondDatesRoundTripThroughJSON() throws {
+        let store = HistoryStore(directory: directory)
+        let created = Date(timeIntervalSince1970: 1_700_000_000.25)
+        let edited = Date(timeIntervalSince1970: 1_700_000_060.75)
+        let entry = try store.insert(
+            image: try makeImage(width: 10, height: 8),
+            kind: .screen,
+            date: created
+        )
+        try store.updateImage(
+            entryID: entry.id,
+            image: try makeImage(width: 12, height: 9),
+            date: edited
+        )
+
+        let reloaded = HistoryStore(directory: directory)
+        let loaded = try XCTUnwrap(reloaded.entries.first)
+
+        XCTAssertEqual(loaded.createdAt.timeIntervalSince1970, created.timeIntervalSince1970, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(loaded.editedAt).timeIntervalSince1970, edited.timeIntervalSince1970, accuracy: 0.001)
+    }
+
+    func testWholeSecondLegacyDatesStillLoad() throws {
+        let store = HistoryStore(directory: directory)
+        let entry = try store.insert(
+            image: try makeImage(width: 10, height: 8),
+            kind: .screen,
+            date: date(0)
+        )
+        let legacyEncoder = JSONEncoder()
+        legacyEncoder.dateEncodingStrategy = .iso8601
+        try legacyEncoder.encode(entry).write(to: jsonURL(for: entry))
+
+        let reloaded = HistoryStore(directory: directory)
+
+        XCTAssertEqual(reloaded.entries.map(\.id), [entry.id])
+        XCTAssertEqual(reloaded.entries.first?.createdAt, entry.createdAt)
+    }
+
     // MARK: - Images
 
     func testThumbnailCapsTheLongestSide() throws {
@@ -315,8 +505,8 @@ final class HistoryStoreTests: XCTestCase {
 
         let thumbnail = try XCTUnwrap(store.thumbnail(for: entry.id, maxPixelSize: 400))
 
-        XCTAssertGreaterThan(max(thumbnail.width, thumbnail.height), 0)
-        XCTAssertLessThanOrEqual(max(thumbnail.width, thumbnail.height), 400)
+        XCTAssertEqual(thumbnail.width, 400)
+        XCTAssertEqual(thumbnail.height, 300)
     }
 
     func testUnknownIDReturnsNoImage() {
@@ -348,11 +538,24 @@ final class HistoryStoreTests: XCTestCase {
     }
 
     private func pngURL(for entry: HistoryEntry) -> URL {
-        directory.appendingPathComponent("\(entry.id.uuidString).png")
+        pngURL(for: entry.id)
+    }
+
+    private func pngURL(for entryID: UUID) -> URL {
+        directory.appendingPathComponent("\(entryID.uuidString).png")
     }
 
     private func jsonURL(for entry: HistoryEntry) -> URL {
-        directory.appendingPathComponent("\(entry.id.uuidString).json")
+        jsonURL(for: entry.id)
+    }
+
+    private func jsonURL(for entryID: UUID) -> URL {
+        directory.appendingPathComponent("\(entryID.uuidString).json")
+    }
+
+    private func temporaryArtifacts() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { $0.contains(".tmp") }
     }
 
     private func fileCount(extension fileExtension: String) -> Int {
