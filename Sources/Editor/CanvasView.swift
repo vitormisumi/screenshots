@@ -151,6 +151,22 @@ final class CanvasView: NSView {
         removeKeyMonitor()
     }
 
+    /// Commits an open inline text field before an export renders, so a pill
+    /// click exports what is on screen instead of the last committed value.
+    /// Returns whether a field was open when called; a field the keyboard path
+    /// already committed is no longer open, so exports never commit twice.
+    @discardableResult
+    func commitInlineTextForExport() -> Bool {
+        guard state.isInlineTextEditing || textOverlay.isEditing else { return false }
+        // Resigning ends the field editor and commits synchronously through
+        // controlTextDidEndEditing when the field owns first responder. The
+        // overlay commit covers a field that is open without focus; it is a
+        // no-op once the resign has already committed.
+        window?.makeFirstResponder(self)
+        textOverlay.commitPending()
+        return true
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea {
@@ -948,6 +964,14 @@ final class CanvasView: NSView {
         case pass
     }
 
+    /// Arrow keys only nudge a selected annotation. With nothing selected they
+    /// belong to whatever control has focus (a slider, for example), so the
+    /// canvas must let them through instead of swallowing them.
+    static func isNudgeKey(_ keyCode: UInt16, hasSelection: Bool) -> Bool {
+        guard hasSelection else { return false }
+        return (123...126).contains(keyCode)
+    }
+
     /// Esc copies the image when idle and cancels inline text otherwise; ⌘C
     /// copies the image when idle and stays with the field while editing; ⌘S
     /// saves in both states (the caller commits the field first). Every other
@@ -1044,24 +1068,23 @@ final class CanvasView: NSView {
             refreshHoverState()
             needsDisplay = true
             return true
-        case 123:
-            nudge(dx: -1, dy: 0, shift: shift, isRepeat: event.isARepeat)
-            needsDisplay = true
-            return true
-        case 124:
-            nudge(dx: 1, dy: 0, shift: shift, isRepeat: event.isARepeat)
-            needsDisplay = true
-            return true
-        case 125:
-            nudge(dx: 0, dy: 1, shift: shift, isRepeat: event.isARepeat)
-            needsDisplay = true
-            return true
-        case 126:
-            nudge(dx: 0, dy: -1, shift: shift, isRepeat: event.isARepeat)
-            needsDisplay = true
-            return true
         default:
             break
+        }
+
+        if Self.isNudgeKey(event.keyCode, hasSelection: state.selectedAnnotation != nil) {
+            switch event.keyCode {
+            case 123:
+                nudge(dx: -1, dy: 0, shift: shift, isRepeat: event.isARepeat)
+            case 124:
+                nudge(dx: 1, dy: 0, shift: shift, isRepeat: event.isARepeat)
+            case 125:
+                nudge(dx: 0, dy: 1, shift: shift, isRepeat: event.isARepeat)
+            default:
+                nudge(dx: 0, dy: -1, shift: shift, isRepeat: event.isARepeat)
+            }
+            needsDisplay = true
+            return true
         }
 
         finishNudgeBurst()

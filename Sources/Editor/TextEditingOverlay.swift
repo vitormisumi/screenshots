@@ -318,6 +318,13 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         finish(commit: true)
     }
 
+    /// Commits the open field through the same path as Return or losing focus.
+    /// A no-op once the field has already committed or been cancelled, so an
+    /// export that resigned the field first cannot commit it twice.
+    func commitPending() {
+        finish(commit: true)
+    }
+
     /// Rebuilds the field frame from the current text and the stored bubble
     /// centre/padding, re-derives the background frame from it, then re-homes
     /// the field editor on the new text rect. Single source for `update` and

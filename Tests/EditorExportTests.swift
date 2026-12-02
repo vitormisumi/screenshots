@@ -60,6 +60,38 @@ final class EditorExportTests: XCTestCase {
         XCTAssertEqual(decision(z, "z", commandShift, editing: false), .pass)
         XCTAssertEqual(decision(delete, "\u{7f}", none, editing: false), .pass)
         XCTAssertEqual(decision(leftArrow, "\u{f702}", none, editing: false), .pass)
+
+        // The export shortcuts are command-only (and ⌘S rejects Shift too).
+        // Any other modifier combination passes so the system or the focused
+        // control keeps the event.
+        XCTAssertEqual(decision(c, "c", [.command, .option], editing: false), .pass)
+        XCTAssertEqual(decision(c, "c", [.command, .control], editing: false), .pass)
+        XCTAssertEqual(decision(s, "s", [.command, .shift], editing: false), .pass)
+        XCTAssertEqual(decision(s, "s", [.option], editing: false), .pass)
+        XCTAssertEqual(decision(s, "s", [.command, .option], editing: false), .pass)
+
+        // Plain arrows stay nudges only while something is selected.
+        for arrow in [leftArrow, 124, 125, 126] as [UInt16] {
+            XCTAssertTrue(CanvasView.isNudgeKey(arrow, hasSelection: true))
+            XCTAssertFalse(CanvasView.isNudgeKey(arrow, hasSelection: false))
+            XCTAssertEqual(decision(arrow, "\u{f702}", none, editing: false), .pass)
+        }
+        XCTAssertFalse(CanvasView.isNudgeKey(delete, hasSelection: true))
+    }
+
+    func testNudgeKeysRequireASelection() {
+        for keyCode in [123, 124, 125, 126] as [UInt16] {
+            XCTAssertTrue(
+                CanvasView.isNudgeKey(keyCode, hasSelection: true),
+                "arrow \(keyCode) nudges the selection"
+            )
+            XCTAssertFalse(
+                CanvasView.isNudgeKey(keyCode, hasSelection: false),
+                "arrow \(keyCode) belongs to the focused control without a selection"
+            )
+        }
+        XCTAssertFalse(CanvasView.isNudgeKey(8, hasSelection: true), "letters are not nudges")
+        XCTAssertFalse(CanvasView.isNudgeKey(53, hasSelection: true), "Esc is not a nudge")
     }
 
     func testKeyboardShortcutsInvokeCopyAndSave() throws {
@@ -80,6 +112,51 @@ final class EditorExportTests: XCTestCase {
         canvas.keyDown(with: try keyEvent("s", keyCode: 1, modifiers: []))
         XCTAssertEqual(canvas.state.tool, .spotlight)
         XCTAssertEqual(saves, 1)
+    }
+
+    func testCommitInlineTextForExportCommitsOnlyAnOpenFieldOnce() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 200, height: 150),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        let canvas = CanvasView(state: EditorState(image: try makeImage(width: 200, height: 150)))
+        canvas.frame = CGRect(x: 0, y: 0, width: 200, height: 150)
+        window.contentView = canvas
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        XCTAssertFalse(
+            canvas.commitInlineTextForExport(),
+            "nothing open: the seam is a no-op"
+        )
+
+        canvas.state.tool = .text
+        canvas.mouseDown(with: try mouseEvent(.leftMouseDown, location: CGPoint(x: 100, y: 75)))
+        XCTAssertEqual(
+            canvas.state.annotations.filter { $0.kind == .text }.count,
+            1,
+            "the press opens one text annotation"
+        )
+        let field = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.first)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("Typed", replacementRange: editor.selectedRange())
+        XCTAssertTrue(canvas.state.isInlineTextEditing, "the field is open before the export")
+
+        XCTAssertTrue(
+            canvas.commitInlineTextForExport(),
+            "an open field is committed"
+        )
+        XCTAssertEqual(canvas.state.annotations.first?.text, "Typed")
+        XCTAssertFalse(canvas.state.isInlineTextEditing, "the commit closes the edit")
+        XCTAssertNil(canvas.editingTextID)
+        XCTAssertFalse(canvas.subviews.contains { $0 is NSTextField }, "the field is torn down")
+
+        XCTAssertFalse(
+            canvas.commitInlineTextForExport(),
+            "a field the keyboard path already committed is not committed again"
+        )
     }
 
     // MARK: - Export
@@ -155,6 +232,89 @@ final class EditorExportTests: XCTestCase {
         XCTAssertFalse(controller.window?.isVisible ?? true)
     }
 
+    func testExportSaveCommitsTheOpenInlineTextBeforeRendering() throws {
+        let settings = makeSettings()
+        settings.saveDirectory = tempDirectory
+        settings.filenameTemplate = "Shot {kind}"
+        var hud: [String] = []
+
+        let controller = EditorWindowController(
+            image: try makeImage(width: 400, height: 200, background: .black),
+            kind: .area,
+            settings: settings,
+            onHUD: { hud.append($0) }
+        )
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        defer { controller.close() }
+
+        let canvas = try XCTUnwrap(
+            findCanvas(in: controller.window?.contentView),
+            "the editor hosts a canvas"
+        )
+        let annotationID = try openInlineText(in: canvas, typing: "MMMM")
+
+        XCTAssertTrue(controller.state.isInlineTextEditing, "the bubble is still open")
+
+        // This is the pill path: it does not resign the field first.
+        controller.exportSave()
+
+        let written = try XCTUnwrap(
+            controller.state.annotations.first { $0.id == annotationID }
+        )
+        XCTAssertEqual(written.text, "MMMM", "the export commits the typed text")
+        XCTAssertFalse(controller.state.isInlineTextEditing, "the export closes the edit")
+        XCTAssertEqual(hud, ["Saved to Shot Area.png"])
+
+        let url = tempDirectory.appendingPathComponent("Shot Area.png")
+        let saved = try XCTUnwrap(loadImage(at: url))
+        XCTAssertTrue(
+            containsWhiteGlyph(saved),
+            "the typed glyphs are flattened into the written PNG"
+        )
+    }
+
+    func testExportCopyCommitsTheOpenInlineTextBeforeRendering() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("dev.vitor.screenshots.tests.copy.\(UUID().uuidString)")
+        )
+        defer { pasteboard.releaseGlobally() }
+        var hud: [String] = []
+
+        let controller = EditorWindowController(
+            image: try makeImage(width: 400, height: 200, background: .black),
+            kind: .screen,
+            settings: makeSettings(),
+            onHUD: { hud.append($0) },
+            pasteboard: pasteboard
+        )
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        defer { controller.close() }
+
+        let canvas = try XCTUnwrap(
+            findCanvas(in: controller.window?.contentView),
+            "the editor hosts a canvas"
+        )
+        let annotationID = try openInlineText(in: canvas, typing: "MMMM")
+
+        controller.exportCopy()
+
+        let written = try XCTUnwrap(
+            controller.state.annotations.first { $0.id == annotationID }
+        )
+        XCTAssertEqual(written.text, "MMMM", "the copy commits the typed text")
+        XCTAssertFalse(controller.state.isInlineTextEditing, "the copy closes the edit")
+        XCTAssertEqual(hud, ["Copied"])
+
+        let png = try XCTUnwrap(pasteboard.pasteboardItems?.first?.data(forType: .png))
+        let copied = try XCTUnwrap(loadImage(from: png))
+        XCTAssertTrue(
+            containsWhiteGlyph(copied),
+            "the typed glyphs are flattened into the copied PNG"
+        )
+    }
+
     func testSaveFailureShowsAnErrorHUDAndKeepsTheEditorOpen() throws {
         let settings = makeSettings()
         let notADirectory = tempDirectory.appendingPathComponent("not-a-directory")
@@ -201,7 +361,11 @@ final class EditorExportTests: XCTestCase {
         SettingsStore(defaults: defaults)
     }
 
-    private func makeImage(width: Int = 20, height: Int = 10) throws -> CGImage {
+    private func makeImage(
+        width: Int = 20,
+        height: Int = 10,
+        background: NSColor = .white
+    ) throws -> CGImage {
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(
             data: nil,
@@ -212,9 +376,88 @@ final class EditorExportTests: XCTestCase {
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
-        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.setFillColor(background.usingColorSpace(.sRGB)?.cgColor ?? background.cgColor)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return try XCTUnwrap(context.makeImage())
+    }
+
+    /// Drives the text tool through a press, then types into the live field.
+    /// Returns the annotation id so the export can assert the committed text.
+    private func openInlineText(in canvas: CanvasView, typing text: String) throws -> UUID {
+        canvas.state.tool = .text
+        let location = canvas.convert(
+            CGPoint(x: max(canvas.bounds.midX, 1), y: max(canvas.bounds.midY, 1)),
+            to: nil
+        )
+        canvas.mouseDown(with: try mouseEvent(.leftMouseDown, location: location))
+        let id = try XCTUnwrap(canvas.editingTextID, "the press opens an inline field")
+        let field = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.first)
+        let editor = try XCTUnwrap(
+            field.currentEditor() as? NSTextView,
+            "a window-backed field creates a field editor"
+        )
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        return id
+    }
+
+    private func findCanvas(in view: NSView?) -> CanvasView? {
+        guard let view else { return nil }
+        if let canvas = view as? CanvasView {
+            return canvas
+        }
+        for subview in view.subviews {
+            if let canvas = findCanvas(in: subview) {
+                return canvas
+            }
+        }
+        return nil
+    }
+
+    private func mouseEvent(
+        _ type: NSEvent.EventType,
+        location: CGPoint
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: type == .leftMouseDown ? 1 : 0
+        ))
+    }
+
+    /// True when the image contains a near-white pixel. The export tests fill
+    /// the base image black, so white can only come from committed glyphs.
+    private func containsWhiteGlyph(_ image: CGImage) -> Bool {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(
+                data: buffer.baseAddress,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            context.draw(image, in: CGRect(
+                x: 0,
+                y: 0,
+                width: image.width,
+                height: image.height
+            ))
+        }
+        for index in stride(from: 0, to: bytes.count, by: 4) {
+            if bytes[index] > 220, bytes[index + 1] > 220, bytes[index + 2] > 220 {
+                return true
+            }
+        }
+        return false
     }
 
     private func keyEvent(

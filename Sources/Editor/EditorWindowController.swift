@@ -52,6 +52,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// Flattens the image and writes PNG + TIFF to the pasteboard. Success
     /// closes the editor; a failed write reports an error and keeps it open.
     func exportCopy() {
+        commitInlineTextIfNeeded()
         guard PasteboardWriter.copy(state.render(), to: pasteboard) else {
             onHUD("Copy failed")
             return
@@ -64,6 +65,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// filename template. Success reports the filename and closes the editor;
     /// a failed write keeps the editor open so the annotations are not lost.
     func exportSave() {
+        commitInlineTextIfNeeded()
         do {
             let url = try ScreenshotFileWriter.save(
                 state.render(),
@@ -76,6 +78,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         } catch {
             onHUD("Save failed")
         }
+    }
+
+    /// A pill click does not necessarily resign an open inline text field
+    /// before the action runs, so both export paths commit it first. The
+    /// canvas seam is a no-op when nothing is being edited and when the
+    /// keyboard path already committed.
+    private func commitInlineTextIfNeeded() {
+        guard let window,
+              let canvas = Self.findCanvas(in: window.contentView) else {
+            return
+        }
+        canvas.commitInlineTextForExport()
     }
 
     @available(*, unavailable)
