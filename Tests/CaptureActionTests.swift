@@ -12,7 +12,10 @@ final class CaptureActionTests: XCTestCase {
     private var suiteName: String!
     private var defaults: UserDefaults!
     private var tempDirectory: URL!
+    private var historyDirectory: URL!
+    private var history: HistoryStore!
     private var pasteboard: NSPasteboard!
+    private var coordinator: CaptureCoordinator?
 
     override func setUp() {
         super.setUp()
@@ -23,12 +26,20 @@ final class CaptureActionTests: XCTestCase {
         tempDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CaptureActionTests-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        historyDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CaptureActionHistory-\(UUID().uuidString)", isDirectory: true)
+        history = HistoryStore(directory: historyDirectory)
         pasteboard = NSPasteboard(
             name: NSPasteboard.Name("dev.vitor.screenshots.tests.capture-action.\(UUID().uuidString)")
         )
     }
 
     override func tearDown() {
+        for editor in coordinator?.editors ?? [] {
+            editor.close()
+        }
+        coordinator = nil
+        history = nil
         pasteboard?.releaseGlobally()
         pasteboard = nil
         if let suiteName {
@@ -39,7 +50,11 @@ final class CaptureActionTests: XCTestCase {
         if let tempDirectory {
             try? FileManager.default.removeItem(at: tempDirectory)
         }
+        if let historyDirectory {
+            try? FileManager.default.removeItem(at: historyDirectory)
+        }
         tempDirectory = nil
+        historyDirectory = nil
         super.tearDown()
     }
 
@@ -63,7 +78,16 @@ final class CaptureActionTests: XCTestCase {
 
         XCTAssertEqual(hud, ["Copied"])
         XCTAssertTrue(coordinator.editors.isEmpty, "copy does not open the editor")
-        XCTAssertEqual(try directoryContents(), [], "copy writes no file")
+        XCTAssertEqual(try directoryContents(), [], "copy writes no save file")
+
+        XCTAssertEqual(history.entries.count, 1, "copy inserts the capture exactly once")
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.kind, .screen)
+        XCTAssertEqual(entry.pixelWidth, 20)
+        XCTAssertEqual(entry.pixelHeight, 10)
+        let stored = try XCTUnwrap(history.image(for: entry.id))
+        XCTAssertEqual(stored.width, 20)
+        XCTAssertEqual(stored.height, 10)
     }
 
     func testSaveActionWritesTheTemplateFilenameAndShowsSavedHUD() throws {
@@ -87,6 +111,15 @@ final class CaptureActionTests: XCTestCase {
             (pasteboard.pasteboardItems ?? []).isEmpty,
             "save does not touch the pasteboard"
         )
+
+        XCTAssertEqual(history.entries.count, 1, "save inserts the capture exactly once")
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.kind, .area)
+        XCTAssertEqual(entry.pixelWidth, 20)
+        XCTAssertEqual(entry.pixelHeight, 10)
+        let stored = try XCTUnwrap(history.image(for: entry.id))
+        XCTAssertEqual(stored.width, 20)
+        XCTAssertEqual(stored.height, 10)
     }
 
     func testSaveFailureShowsSaveFailedHUDAndWritesNoFile() throws {
@@ -108,6 +141,37 @@ final class CaptureActionTests: XCTestCase {
             "the blocking file is left untouched"
         )
         XCTAssertTrue(coordinator.editors.isEmpty)
+
+        XCTAssertEqual(
+            history.entries.count,
+            1,
+            "a failed save still inserts the capture"
+        )
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.kind, .window)
+        XCTAssertEqual(entry.pixelWidth, 20)
+        XCTAssertEqual(entry.pixelHeight, 10)
+        XCTAssertEqual(try XCTUnwrap(history.image(for: entry.id)).width, 20)
+    }
+
+    func testEditActionInsertsOneEntryAndOpensTheEditorForIt() throws {
+        let settings = makeSettings()
+        settings.afterCaptureAction = .edit
+        var hud: [String] = []
+        let coordinator = makeCoordinator(settings: settings) { hud.append($0) }
+
+        coordinator.finishCapture(try makeImage(width: 20, height: 10), kind: .window)
+
+        XCTAssertEqual(history.entries.count, 1, "edit inserts the capture exactly once")
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(entry.kind, .window)
+        XCTAssertEqual(entry.pixelWidth, 20)
+        XCTAssertEqual(entry.pixelHeight, 10)
+        XCTAssertNotNil(history.image(for: entry.id), "the stored image decodes")
+
+        let editor = try XCTUnwrap(coordinator.editors.first, "edit opens one editor")
+        XCTAssertEqual(editor.historyEntryID, entry.id)
+        XCTAssertTrue(hud.isEmpty, "opening the editor shows no HUD")
     }
 
     // MARK: - Helpers
@@ -120,12 +184,16 @@ final class CaptureActionTests: XCTestCase {
         settings: SettingsStore,
         showHUD: @escaping (String) -> Void = { _ in }
     ) -> CaptureCoordinator {
-        CaptureCoordinator(
+        let coordinator = CaptureCoordinator(
             settings: settings,
             captureService: ScreenCaptureService(),
             showHUD: showHUD,
-            pasteboard: pasteboard
+            pasteboard: pasteboard,
+            history: history,
+            tracker: PreviousAppTracker(center: NotificationCenter(), frontmost: { nil })
         )
+        self.coordinator = coordinator
+        return coordinator
     }
 
     private func directoryContents() throws -> [String] {

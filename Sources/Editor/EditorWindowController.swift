@@ -9,8 +9,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     let state: EditorState
     let kind: CaptureKind
+    /// The history entry this editor replaces on a successful export, when it
+    /// was opened from a capture or a history entry.
+    let historyEntryID: UUID?
     private let settings: SettingsStore
     private let pasteboard: NSPasteboard
+    private let onImageExported: ((CGImage) -> Void)?
     var onHUD: (String) -> Void
     var onClose: ((EditorWindowController) -> Void)?
 
@@ -25,13 +29,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         kind: CaptureKind,
         settings: SettingsStore,
         onHUD: @escaping (String) -> Void,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        historyEntryID: UUID? = nil,
+        onImageExported: ((CGImage) -> Void)? = nil
     ) {
         self.state = EditorState(image: image)
         self.kind = kind
+        self.historyEntryID = historyEntryID
         self.settings = settings
         self.onHUD = onHUD
         self.pasteboard = pasteboard
+        self.onImageExported = onImageExported
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -56,29 +64,35 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Export
 
     /// Flattens the image and writes PNG + TIFF to the pasteboard. Success
-    /// closes the editor; a failed write reports an error and keeps it open.
+    /// reports the flattened image to the history hook and closes the editor;
+    /// a failed write reports an error and keeps it open.
     func exportCopy() {
         commitInlineTextIfNeeded()
-        guard PasteboardWriter.copy(state.render(), to: pasteboard) else {
+        let image = state.render()
+        guard PasteboardWriter.copy(image, to: pasteboard) else {
             onHUD("Copy failed")
             return
         }
+        onImageExported?(image)
         onHUD("Copied")
         close()
     }
 
     /// Flattens the image and writes it through the settings folder and
-    /// filename template. Success reports the filename and closes the editor;
-    /// a failed write keeps the editor open so the annotations are not lost.
+    /// filename template. Success reports the flattened image to the history
+    /// hook, reports the filename and closes the editor; a failed write keeps
+    /// the editor open so the annotations are not lost.
     func exportSave() {
         commitInlineTextIfNeeded()
+        let image = state.render()
         do {
             let url = try ScreenshotFileWriter.save(
-                state.render(),
+                image,
                 in: settings.saveDirectory,
                 template: settings.filenameTemplate,
                 kind: kind
             )
+            onImageExported?(image)
             onHUD("Saved to \(url.lastPathComponent)")
             close()
         } catch {

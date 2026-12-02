@@ -201,6 +201,88 @@ final class EditorExportTests: XCTestCase {
         XCTAssertTrue(closed)
     }
 
+    func testExportCopyReportsTheFlattenedImageExactlyOnce() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("dev.vitor.screenshots.tests.copy.\(UUID().uuidString)")
+        )
+        defer { pasteboard.releaseGlobally() }
+        var exported: [CGImage] = []
+
+        let controller = EditorWindowController(
+            image: try makeImage(width: 20, height: 10),
+            kind: .screen,
+            settings: makeSettings(),
+            onHUD: { _ in },
+            pasteboard: pasteboard,
+            onImageExported: { exported.append($0) }
+        )
+        controller.showWindow(nil)
+        defer { controller.close() }
+        controller.state.add(Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 2, y: 2), CGPoint(x: 18, y: 8)],
+            color: .red,
+            lineWidth: 2
+        ))
+
+        controller.exportCopy()
+
+        XCTAssertEqual(exported.count, 1, "copy reports the flattened image exactly once")
+        XCTAssertEqual(exported.first?.width, 20, "the reported image keeps the base size")
+        XCTAssertEqual(exported.first?.height, 10, "the reported image keeps the base size")
+    }
+
+    func testExportSaveReportsTheFlattenedImageExactlyOnce() throws {
+        let settings = makeSettings()
+        settings.saveDirectory = tempDirectory
+        settings.filenameTemplate = "Shot {kind}"
+        var exported: [CGImage] = []
+
+        let controller = EditorWindowController(
+            image: try makeImage(width: 20, height: 10),
+            kind: .area,
+            settings: settings,
+            onHUD: { _ in },
+            onImageExported: { exported.append($0) }
+        )
+        controller.showWindow(nil)
+        defer { controller.close() }
+        controller.state.add(Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 2, y: 2), CGPoint(x: 18, y: 8)],
+            color: .red,
+            lineWidth: 2
+        ))
+
+        controller.exportSave()
+
+        XCTAssertEqual(exported.count, 1, "save reports the flattened image exactly once")
+        XCTAssertEqual(exported.first?.width, 20, "the reported image keeps the base size")
+        XCTAssertEqual(exported.first?.height, 10, "the reported image keeps the base size")
+    }
+
+    func testFailedExportSaveDoesNotReportTheImage() throws {
+        let settings = makeSettings()
+        let notADirectory = tempDirectory.appendingPathComponent("not-a-directory")
+        try Data("file".utf8).write(to: notADirectory)
+        settings.saveDirectoryPath = notADirectory.path
+        var exported = 0
+
+        let controller = EditorWindowController(
+            image: try makeImage(),
+            kind: .window,
+            settings: settings,
+            onHUD: { _ in },
+            onImageExported: { _ in exported += 1 }
+        )
+        controller.showWindow(nil)
+        defer { controller.close() }
+
+        controller.exportSave()
+
+        XCTAssertEqual(exported, 0, "a failed save reports nothing")
+    }
+
     func testExportCopyWritesPNGAndTIFFAndCloses() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("dev.vitor.screenshots.tests.copy.\(UUID().uuidString)")

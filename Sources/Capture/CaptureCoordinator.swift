@@ -7,6 +7,8 @@ import ScreenCaptureKit
 final class CaptureCoordinator {
     private let settings: SettingsStore
     private let captureService: ScreenCaptureService
+    private let history: HistoryStore
+    private let tracker: PreviousAppTracker
     /// Reports after-capture and editor copy/save results.
     private let showHUD: (String) -> Void
     /// Receives the image when the after-capture action is copy.
@@ -21,12 +23,16 @@ final class CaptureCoordinator {
         settings: SettingsStore,
         captureService: ScreenCaptureService,
         showHUD: @escaping (String) -> Void,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        history: HistoryStore,
+        tracker: PreviousAppTracker
     ) {
         self.settings = settings
         self.captureService = captureService
         self.showHUD = showHUD
         self.pasteboard = pasteboard
+        self.history = history
+        self.tracker = tracker
     }
 
     // MARK: - Flows
@@ -94,6 +100,9 @@ final class CaptureCoordinator {
 
     private func begin(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !isCapturing else { return }
+        // The app frontmost when the capture starts is the paste target; the
+        // overlay and the editor must not replace it.
+        tracker.recordFrontmostApp()
         isCapturing = true
 
         Task { @MainActor in
@@ -130,12 +139,14 @@ final class CaptureCoordinator {
         }
     }
 
-    /// Routes a finished capture through the configured after-capture action
-    /// (spec §6). History is deliberately not involved yet.
+    /// Stores the flattened capture in history, then routes it through the
+    /// configured after-capture action (spec §6). A failed history insert must
+    /// not block the capture or the action.
     func finishCapture(_ image: CGImage, kind: CaptureKind) {
+        let entry = try? history.insert(image: image, kind: kind)
         switch settings.afterCaptureAction {
         case .edit:
-            presentEditor(for: image, kind: kind)
+            presentEditor(for: image, kind: kind, historyEntryID: entry?.id)
         case .copy:
             if PasteboardWriter.copy(image, to: pasteboard) {
                 showHUD("Copied")
@@ -157,14 +168,37 @@ final class CaptureCoordinator {
         }
     }
 
+    /// Opens an editor for an existing history entry (part D's history
+    /// window). A successful copy/save replaces the stored image.
+    func openEditor(for entry: HistoryEntry) {
+        guard let image = history.image(for: entry.id) else { return }
+        presentEditor(for: image, kind: entry.kind, historyEntryID: entry.id)
+    }
+
     /// Opens an editor window for a finished capture and keeps it alive until
     /// it closes.
-    private func presentEditor(for image: CGImage, kind: CaptureKind) {
+    private func presentEditor(
+        for image: CGImage,
+        kind: CaptureKind,
+        historyEntryID: UUID? = nil
+    ) {
+        let onImageExported: ((CGImage) -> Void)?
+        if let historyEntryID {
+            onImageExported = { [weak self] image in
+                guard let self else { return }
+                try? self.history.updateImage(entryID: historyEntryID, image: image)
+            }
+        } else {
+            onImageExported = nil
+        }
+
         let editor = EditorWindowController(
             image: image,
             kind: kind,
             settings: settings,
-            onHUD: showHUD
+            onHUD: showHUD,
+            historyEntryID: historyEntryID,
+            onImageExported: onImageExported
         )
         editor.onClose = { [weak self] editor in
             self?.editors.removeAll { $0 === editor }

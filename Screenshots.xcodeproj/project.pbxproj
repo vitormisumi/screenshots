@@ -17,6 +17,7 @@
 		2E6D94D6355E1EEAE42B6EA8 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 658DBCC057BBD66F4F4324D5 /* EditorView.swift */; };
 		301C7C709491C63A42482FDF /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D825952FB7F9502BB1A74E /* ScreenGeometry.swift */; };
 		38178541BD6D0E6FB47B0A8C /* HistoryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C142A05A22EDD88329B8EA7 /* HistoryEntry.swift */; };
+		3B28EDC98B22CFBEA17E03D6 /* HistoryIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F83E605794EBCE998A6EF763 /* HistoryIntegrationTests.swift */; };
 		4087778B8F5B4A7B3B858BB3 /* ScreenshotFileWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBFCDFBD217736453CFCBECC /* ScreenshotFileWriter.swift */; };
 		43AB4A24B281FACE2564801B /* NSWindow+Centering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54D894EF845EF0646F91B552 /* NSWindow+Centering.swift */; };
 		445D60533C6457B5F87334FA /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1489B28A4E671A33E2AB080D /* AppEnvironment.swift */; };
@@ -106,6 +107,7 @@
 		E2C65A8643CEF6341FCC49B4 /* PreviousAppTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviousAppTracker.swift; sourceTree = "<group>"; };
 		E51EAAF50757D81EE636FD09 /* EditorExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorExportTests.swift; sourceTree = "<group>"; };
 		E9EC57678AB2541460627455 /* CanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasView.swift; sourceTree = "<group>"; };
+		F83E605794EBCE998A6EF763 /* HistoryIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryIntegrationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -169,6 +171,7 @@
 				E51EAAF50757D81EE636FD09 /* EditorExportTests.swift */,
 				8CA8798B420F378498D3F57F /* EditorFocusTests.swift */,
 				90B5FB5027BE5264B9056E65 /* FilenameTemplateTests.swift */,
+				F83E605794EBCE998A6EF763 /* HistoryIntegrationTests.swift */,
 				54BB0D22DE919AA094D47C98 /* HistoryStoreTests.swift */,
 				3919FD5144392BAAE13B9121 /* ImageIOTests.swift */,
 				A5BC016D179742A8ED78A4B2 /* PasteServiceTests.swift */,
@@ -338,6 +341,7 @@
 				8F282BB1EC19807AE9740261 /* EditorExportTests.swift in Sources */,
 				2293F92AB884A79A9008B3F2 /* EditorFocusTests.swift in Sources */,
 				0E6AB1AAC84F4DC8F2D69D5B /* FilenameTemplateTests.swift in Sources */,
+				3B28EDC98B22CFBEA17E03D6 /* HistoryIntegrationTests.swift in Sources */,
 				DB0E0E39C024649D2F8F04CD /* HistoryStoreTests.swift in Sources */,
 				7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */,
 				56B938CE908D2F1CE8F10FEE /* PasteServiceTests.swift in Sources */,
