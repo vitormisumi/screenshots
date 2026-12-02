@@ -52,23 +52,41 @@ final class HistoryWindowTests: XCTestCase {
 
     func testCopyWritesPNGAndTIFFToTheInjectedPasteboardAndReportsCopied() throws {
         let entry = try store.insert(
-            image: try makeImage(width: 20, height: 10),
+            image: try makeImage(width: 800, height: 600),
             kind: .screen
         )
         var hud: [String] = []
-        let controller = makeController(hud: { hud.append($0) })
+        var copiedImages: [CGImage] = []
+        let controller = makeController(
+            hud: { hud.append($0) },
+            copyImage: { image, pasteboard in
+                copiedImages.append(image)
+                return PasteboardWriter.copy(image, to: pasteboard)
+            }
+        )
 
         controller.copy(entry)
 
         XCTAssertEqual(hud, ["Copied"])
+        XCTAssertEqual(copiedImages.count, 1)
+        XCTAssertEqual(
+            copiedImages.first?.width,
+            800,
+            "copy receives the full stored image, not a thumbnail"
+        )
+        XCTAssertEqual(
+            copiedImages.first?.height,
+            600,
+            "copy receives the full stored image, not a thumbnail"
+        )
         let items = try XCTUnwrap(pasteboard.pasteboardItems)
         XCTAssertEqual(items.count, 1)
         XCTAssertTrue(items[0].types.contains(.png))
         XCTAssertTrue(items[0].types.contains(.tiff))
         let png = try XCTUnwrap(items[0].data(forType: .png))
         let copied = try XCTUnwrap(loadImage(from: png))
-        XCTAssertEqual(copied.width, 20)
-        XCTAssertEqual(copied.height, 10)
+        XCTAssertEqual(copied.width, 800)
+        XCTAssertEqual(copied.height, 600)
     }
 
     func testCopyFailureReportsCopyFailed() throws {
@@ -119,7 +137,7 @@ final class HistoryWindowTests: XCTestCase {
 
     func testPasteMapsEveryOutcomeToTheHUDAndAlertsOnlyWhenAccessibilityIsMissing() throws {
         let entry = try store.insert(
-            image: try makeImage(width: 20, height: 10),
+            image: try makeImage(width: 800, height: 600),
             kind: .screen
         )
         let cases: [(PasteService.Outcome, String, Int)] = [
@@ -148,8 +166,13 @@ final class HistoryWindowTests: XCTestCase {
             XCTAssertEqual(pastedImages.count, 1, "\(outcome) pastes the stored image once")
             XCTAssertEqual(
                 pastedImages.first?.width,
-                20,
-                "\(outcome) pastes the stored image"
+                800,
+                "\(outcome) pastes the full stored image, not a thumbnail"
+            )
+            XCTAssertEqual(
+                pastedImages.first?.height,
+                600,
+                "\(outcome) pastes the full stored image, not a thumbnail"
             )
             XCTAssertEqual(
                 alerts,
@@ -183,20 +206,56 @@ final class HistoryWindowTests: XCTestCase {
 
     // MARK: - Edit
 
-    func testEditClosesTheWindowAndForwardsTheEntry() throws {
+    func testEditClosesTheWindowBeforeForwardingTheEntry() throws {
         let entry = try store.insert(
             image: try makeImage(width: 24, height: 12),
             kind: .window
         )
         var edited: [HistoryEntry] = []
-        let controller = makeController(onEdit: { edited.append($0) })
+        var visibleWhenEditing: Bool?
+        let probe = EditVisibilityProbe()
+        let controller = makeController(onEdit: { entry in
+            edited.append(entry)
+            visibleWhenEditing = probe.controller?.window?.isVisible
+        })
+        probe.controller = controller
         controller.show()
         XCTAssertTrue(controller.window?.isVisible ?? false)
 
         controller.edit(entry)
 
         XCTAssertEqual(edited, [entry])
+        XCTAssertEqual(
+            visibleWhenEditing,
+            false,
+            "the window is already closed when onEdit runs"
+        )
         XCTAssertFalse(controller.window?.isVisible ?? true, "edit closes the history window")
+    }
+
+    func testEditWithMissingImageKeepsTheWindowOpenAndReportsEditFailed() throws {
+        let entry = try store.insert(
+            image: try makeImage(width: 24, height: 12),
+            kind: .window
+        )
+        try FileManager.default.removeItem(at: pngURL(for: entry.id))
+        var hud: [String] = []
+        var edited: [HistoryEntry] = []
+        let controller = makeController(
+            hud: { hud.append($0) },
+            onEdit: { edited.append($0) }
+        )
+        controller.show()
+        XCTAssertTrue(controller.window?.isVisible ?? false)
+
+        controller.edit(entry)
+
+        XCTAssertTrue(
+            controller.window?.isVisible ?? false,
+            "a missing image keeps the history window open"
+        )
+        XCTAssertEqual(edited, [], "a missing image is not opened in the editor")
+        XCTAssertEqual(hud, ["Edit failed"])
     }
 
     // MARK: - Delete
@@ -354,4 +413,10 @@ final class HistoryWindowTests: XCTestCase {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
+}
+
+/// Holds the controller so an `onEdit` closure can inspect its window after the
+/// controller exists, without capturing the variable being initialized.
+private final class EditVisibilityProbe {
+    var controller: HistoryWindowController?
 }

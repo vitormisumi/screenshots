@@ -173,8 +173,13 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Closes the window; the owner opens the editor for the entry.
+    /// Closes the window and hands the entry to the editor. A missing or
+    /// corrupt stored image keeps the window open and reports "Edit failed".
     func edit(_ entry: HistoryEntry) {
+        guard store.image(for: entry.id) != nil else {
+            onHUD("Edit failed")
+            return
+        }
         close()
         onEdit(entry)
     }
