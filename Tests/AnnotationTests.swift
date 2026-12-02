@@ -2358,6 +2358,216 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
+    func testAnnotationsToDrawOmitsOnlyTheAnnotationBeingEdited() {
+        let first = Annotation(kind: .rectangle, points: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10)])
+        let editing = Annotation(kind: .text, points: [CGPoint(x: 20, y: 20)], text: "Hi")
+        let last = Annotation(kind: .arrow, points: [CGPoint(x: 30, y: 30), CGPoint(x: 40, y: 40)])
+        let all = [first, editing, last]
+
+        XCTAssertEqual(
+            CanvasView.annotationsToDraw(all, editingID: nil).map(\.id),
+            [first.id, editing.id, last.id],
+            "with nothing open every annotation draws"
+        )
+        XCTAssertEqual(
+            CanvasView.annotationsToDraw(all, editingID: editing.id).map(\.id),
+            [first.id, last.id],
+            "only the annotation being edited is omitted, in the original order"
+        )
+        XCTAssertEqual(
+            CanvasView.annotationsToDraw(all, editingID: UUID()).map(\.id),
+            [first.id, editing.id, last.id],
+            "an unknown editing id leaves the list untouched"
+        )
+        XCTAssertEqual(
+            CanvasView.annotationsToDraw([], editingID: editing.id),
+            [],
+            "an empty list stays empty"
+        )
+    }
+
+    func testSelectionChromeHidesForTheAnnotationBeingEdited() {
+        let selected = UUID()
+
+        XCTAssertFalse(
+            CanvasView.selectionVisible(selectedID: selected, editingID: selected),
+            "the edited annotation must not show stale selection chrome"
+        )
+        XCTAssertTrue(
+            CanvasView.selectionVisible(selectedID: selected, editingID: nil),
+            "normal selection stays visible"
+        )
+        XCTAssertTrue(
+            CanvasView.selectionVisible(selectedID: selected, editingID: UUID()),
+            "another annotation editing does not hide the selection"
+        )
+        XCTAssertFalse(
+            CanvasView.selectionVisible(selectedID: nil, editingID: nil),
+            "nothing selected draws no chrome"
+        )
+    }
+
+    func testImagePointToViewPointFollowsTheLayout() {
+        let imagePoint = CGPoint(x: 90, y: 70)
+
+        XCTAssertEqual(
+            CanvasView.viewPoint(
+                forImagePoint: imagePoint,
+                scale: 1,
+                origin: CGPoint(x: 37.5, y: 21)
+            ),
+            CGPoint(x: 127.5, y: 91),
+            "a 1:1 layout offsets the image point by the layout origin"
+        )
+        XCTAssertEqual(
+            CanvasView.viewPoint(
+                forImagePoint: imagePoint,
+                scale: 0.5,
+                origin: CGPoint(x: 10, y: 20)
+            ),
+            CGPoint(x: 55, y: 55),
+            "a half-scale layout scales the image point before offsetting it"
+        )
+    }
+
+    func testRepositioningTheLiveFieldMovesFramesAndKeepsText() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let overlay = TextEditingOverlay()
+        let largeFont = NSFont.systemFont(ofSize: 48)
+        let largePadding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+        overlay.begin(
+            at: CGPoint(x: 120, y: 140),
+            in: host,
+            text: "Hello",
+            font: largeFont,
+            textColor: .white,
+            background: .green,
+            padding: largePadding,
+            cornerRadius: 0.35 * 48,
+            tailHalfBase: 0.22 * 48,
+            tailHeight: 0.35 * 48,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
+        let background = try XCTUnwrap(
+            host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView
+        )
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.selectedRange = NSRange(location: 2, length: 0)
+
+        let smallFont = NSFont.systemFont(ofSize: 24)
+        let smallPadding = CGSize(width: 0.4 * 24, height: 0.25 * 24)
+        let newCentre = CGPoint(x: 250, y: 320)
+        overlay.reposition(
+            center: newCentre,
+            font: smallFont,
+            padding: smallPadding,
+            cornerRadius: 0.35 * 24,
+            tailHalfBase: 0.22 * 24,
+            tailHeight: 0.35 * 24
+        )
+
+        let expected = TextEditingOverlay.fieldFrame(
+            text: "Hello",
+            font: smallFont,
+            padding: smallPadding
+        )
+        XCTAssertEqual(field.frame.size, expected.size)
+        XCTAssertEqual(field.frame.midX, newCentre.x, accuracy: 0.0001)
+        XCTAssertEqual(field.frame.midY, newCentre.y, accuracy: 0.0001)
+        XCTAssertEqual(background.frame.origin.x, field.frame.origin.x, accuracy: 0.0001)
+        XCTAssertEqual(background.frame.origin.y, field.frame.origin.y, accuracy: 0.0001)
+        XCTAssertEqual(background.frame.width, field.frame.width, accuracy: 0.0001)
+        XCTAssertEqual(
+            background.frame.height,
+            field.frame.height + 0.35 * 24,
+            accuracy: 0.0001,
+            "the background follows the field and its new tail"
+        )
+        XCTAssertEqual(field.stringValue, "Hello", "repositioning never drops the in-progress text")
+        XCTAssertEqual(field.font?.pointSize, 24)
+        XCTAssertEqual(editor.font?.pointSize, 24, "the field editor adopts the new font")
+        XCTAssertEqual(
+            editor.selectedRange(),
+            NSRange(location: 2, length: 0),
+            "the caret and selection are preserved"
+        )
+        XCTAssertTrue(overlay.isEditing, "repositioning never commits or cancels")
+    }
+
+    func testLiveFieldAtSmallScaleMatchesTheCommittedBubbleSize() throws {
+        let scale: CGFloat = 0.17
+        let annotation = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 60, y: 50)],
+            fontSize: 48,
+            text: "Hello"
+        )
+        let effectiveScale = max(annotation.fontSize * scale, 9) / annotation.fontSize
+        let style = CanvasView.inlineTextStyle(for: annotation, scale: scale)
+
+        XCTAssertEqual(style.font.pointSize, 9, accuracy: 0.0001, "the 9 pt floor still applies")
+        XCTAssertEqual(
+            style.padding,
+            annotation.textBubblePadding(scaledBy: effectiveScale),
+            "padding follows the clamped scale, not the raw one"
+        )
+        XCTAssertEqual(
+            style.cornerRadius,
+            annotation.textBubbleCornerRadius(scaledBy: effectiveScale),
+            accuracy: 0.0001
+        )
+        let committedTail = annotation.textTailMetrics(scaledBy: effectiveScale)
+        XCTAssertEqual(style.tailHalfBase, committedTail.halfBase, accuracy: 0.0001)
+        XCTAssertEqual(style.tailHeight, committedTail.height, accuracy: 0.0001)
+
+        let field = TextEditingOverlay.fieldFrame(
+            text: annotation.text,
+            font: style.font,
+            padding: style.padding
+        )
+        let committed = annotation.textBubbleRect.size
+        // The committed glyphs are measured at 48 pt while the live ones sit at
+        // the 9 pt floor, so the width can differ by a few points of optical
+        // rounding; the bubble padding around them is what parity pins.
+        XCTAssertEqual(
+            field.width,
+            committed.width * effectiveScale,
+            accuracy: 4,
+            "the live field is the committed bubble at the clamped scale"
+        )
+        XCTAssertEqual(
+            field.height,
+            committed.height * effectiveScale,
+            accuracy: 1,
+            "the live field is the committed bubble at the clamped scale"
+        )
+
+        let liveGlyphs = (annotation.text as NSString).size(withAttributes: [.font: style.font])
+        XCTAssertLessThanOrEqual(
+            liveGlyphs.width,
+            field.width - 2 * style.padding.width + 0.0001,
+            "the enlarged glyphs stay inside the field"
+        )
+        XCTAssertLessThanOrEqual(
+            liveGlyphs.height,
+            field.height - 2 * style.padding.height + 0.0001,
+            "the enlarged glyphs stay inside the field"
+        )
+    }
+
     func testCounterDiameterFollowsTheOptionAndSelection() throws {
         let state = try makeState()
         let counter = state.makeAnnotation(kind: .counter, at: CGPoint(x: 100, y: 100))

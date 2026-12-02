@@ -75,6 +75,17 @@ final class CanvasView: NSView {
     private var editingTextOriginal = ""
     private var magnifier: MagnifierState
     private var hoveredCounterID: UUID?
+    /// The layout state and bubble anchor the live field was last presented or
+    /// repositioned with. Resize callbacks compare against it so a redundant
+    /// pass - including the one a reposition's own frame changes may trigger -
+    /// does no work and cannot recurse.
+    private var inlineEditorAnchor: InlineEditorAnchor?
+
+    private struct InlineEditorAnchor: Equatable {
+        var centre: CGPoint
+        var scale: CGFloat
+        var fontSize: CGFloat
+    }
 
     init(state: EditorState) {
         self.state = state
@@ -153,13 +164,27 @@ final class CanvasView: NSView {
 
     // MARK: - Layout
 
+    /// Keeps an open inline field anchored to its image point when the canvas
+    /// or window changes size. `setFrameSize` covers direct canvas resizes and
+    /// `layout` covers passes driven by constraint or window changes; the
+    /// anchor guard makes the second call a no-op.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        repositionInlineTextEditorIfNeeded()
+    }
+
+    override func layout() {
+        super.layout()
+        repositionInlineTextEditorIfNeeded()
+    }
+
     private struct CanvasLayout {
         let scale: CGFloat
         let origin: CGPoint
         let imageSize: CGSize
     }
 
-    private var layout: CanvasLayout {
+    private var canvasLayout: CanvasLayout {
         let imageSize = state.imageSize
         let scale = state.fitScale(for: bounds.size, backingScale: window?.backingScaleFactor ?? 1)
         let display = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
@@ -173,9 +198,15 @@ final class CanvasView: NSView {
         )
     }
 
+    /// Maps a point in image pixels to canvas view points for a fitted layout
+    /// with `scale` points per pixel and `origin` at the image's top-left.
+    static func viewPoint(forImagePoint point: CGPoint, scale: CGFloat, origin: CGPoint) -> CGPoint {
+        CGPoint(x: origin.x + point.x * scale, y: origin.y + point.y * scale)
+    }
+
     private func imagePoint(for event: NSEvent) -> CGPoint {
         let viewPoint = convert(event.locationInWindow, from: nil)
-        let layout = layout
+        let layout = canvasLayout
         return CGPoint(
             x: (viewPoint.x - layout.origin.x) / layout.scale,
             y: (viewPoint.y - layout.origin.y) / layout.scale
@@ -191,7 +222,7 @@ final class CanvasView: NSView {
     }
 
     private var hitTolerance: CGFloat {
-        4 / max(layout.scale, 0.0001)
+        4 / max(canvasLayout.scale, 0.0001)
     }
 
     // MARK: - Drawing
@@ -200,7 +231,7 @@ final class CanvasView: NSView {
         drawCheckerboard()
 
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let layout = layout
+        let layout = canvasLayout
         let imageRect = CGRect(
             origin: layout.origin,
             size: CGSize(
@@ -221,7 +252,11 @@ final class CanvasView: NSView {
         context.draw(state.image, in: CGRect(origin: .zero, size: layout.imageSize))
         context.restoreGState()
 
-        AnnotationRenderer.draw(state.annotations, in: context, image: state.image)
+        AnnotationRenderer.draw(
+            Self.annotationsToDraw(state.annotations, editingID: editingTextID),
+            in: context,
+            image: state.image
+        )
         drawSelection(
             in: context,
             scale: layout.scale,
@@ -276,8 +311,30 @@ final class CanvasView: NSView {
         }
     }
 
+    /// The annotations the canvas draws: everything except the one being
+    /// edited, whose committed bubble and glyphs would otherwise sit under the
+    /// shrinking live field and its stale bounds.
+    static func annotationsToDraw(_ annotations: [Annotation], editingID: UUID?) -> [Annotation] {
+        guard let editingID else { return annotations }
+        return annotations.filter { $0.id != editingID }
+    }
+
+    /// Whether the selection chrome belongs on screen. The annotation being
+    /// edited is hidden from the canvas and its committed bounds are stale, so
+    /// the outline and handles must hide with it; every other selection keeps
+    /// its normal chrome.
+    static func selectionVisible(selectedID: UUID?, editingID: UUID?) -> Bool {
+        guard let selectedID else { return false }
+        return selectedID != editingID
+    }
+
     private func drawSelection(in context: CGContext, scale: CGFloat, backingScale: CGFloat) {
-        guard let annotation = state.selectedAnnotation else { return }
+        guard Self.selectionVisible(
+            selectedID: state.selectedAnnotationID,
+            editingID: editingTextID
+        ), let annotation = state.selectedAnnotation else {
+            return
+        }
         Self.drawSelection(for: annotation, in: context, scale: scale, backingScale: backingScale)
     }
 
@@ -726,37 +783,68 @@ final class CanvasView: NSView {
         presentTextEditor(for: annotation)
     }
 
+    struct InlineTextStyle {
+        let font: NSFont
+        let padding: CGSize
+        let cornerRadius: CGFloat
+        let tailHalfBase: CGFloat
+        let tailHeight: CGFloat
+    }
+
+    /// Live editor style for `annotation` at `scale` points per image pixel.
+    /// The font keeps its 9 pt floor, and padding, corner radius and tail use
+    /// the same clamped `liveScale` rather than the raw scale, so the bubble
+    /// stays consistent around the enlarged glyphs instead of hugging them.
+    ///
+    /// At extreme zoom (a 6K image fitted to ~1000 pt maps 48 px to ~8 pt) the
+    /// floored field is larger than the committed bubble; committing snaps the
+    /// bubble back to the true scaled size. That shrink on commit is the
+    /// documented limitation of the 9 pt floor.
+    static func inlineTextStyle(for annotation: Annotation, scale: CGFloat) -> InlineTextStyle {
+        let fontSize = max(annotation.fontSize, 0.0001)
+        let liveScale = max(fontSize * scale, 9) / fontSize
+        let tail = annotation.textTailMetrics(scaledBy: liveScale)
+        return InlineTextStyle(
+            font: NSFont.systemFont(ofSize: fontSize * liveScale),
+            padding: annotation.textBubblePadding(scaledBy: liveScale),
+            cornerRadius: annotation.textBubbleCornerRadius(scaledBy: liveScale),
+            tailHalfBase: tail.halfBase,
+            tailHeight: tail.height
+        )
+    }
+
     private func presentTextEditor(for annotation: Annotation) {
         state.isInlineTextEditing = true
-        let layout = layout
+        let layout = canvasLayout
         let scale = max(layout.scale, 0.0001)
-        let fontSize = max(annotation.fontSize * scale, 9)
-        let font = NSFont.systemFont(ofSize: fontSize)
-        let padding = annotation.textBubblePadding(scaledBy: scale)
-        let cornerRadius = annotation.textBubbleCornerRadius(scaledBy: scale)
-        let tail = annotation.textTailMetrics(scaledBy: scale)
-        let centre = annotation.points.first ?? .zero
-        let point = CGPoint(
-            x: layout.origin.x + centre.x * scale,
-            y: layout.origin.y + centre.y * scale
+        let style = Self.inlineTextStyle(for: annotation, scale: scale)
+        let centre = Self.viewPoint(
+            forImagePoint: annotation.points.first ?? .zero,
+            scale: scale,
+            origin: layout.origin
         )
         textOverlay.begin(
-            at: point,
+            at: centre,
             in: self,
             text: annotation.text,
-            font: font,
+            font: style.font,
             textColor: .white,
             background: annotation.color,
-            padding: padding,
-            cornerRadius: cornerRadius,
-            tailHalfBase: tail.halfBase,
-            tailHeight: tail.height,
+            padding: style.padding,
+            cornerRadius: style.cornerRadius,
+            tailHalfBase: style.tailHalfBase,
+            tailHeight: style.tailHeight,
             onCommit: { [weak self] text in
                 self?.finishTextEditing(commit: text)
             },
             onCancel: { [weak self] in
                 self?.finishTextEditing(commit: nil)
             }
+        )
+        inlineEditorAnchor = InlineEditorAnchor(
+            centre: centre,
+            scale: scale,
+            fontSize: annotation.fontSize
         )
         needsDisplay = true
     }
@@ -769,18 +857,56 @@ final class CanvasView: NSView {
               let annotation = state.annotations.first(where: { $0.id == id }) else {
             return
         }
-        let scale = max(layout.scale, 0.0001)
-        let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
-        let tail = annotation.textTailMetrics(scaledBy: scale)
+        let style = Self.inlineTextStyle(
+            for: annotation,
+            scale: max(canvasLayout.scale, 0.0001)
+        )
         textOverlay.update(
-            font: font,
+            font: style.font,
             textColor: .white,
             background: annotation.color,
-            padding: annotation.textBubblePadding(scaledBy: scale),
-            cornerRadius: annotation.textBubbleCornerRadius(scaledBy: scale),
-            tailHalfBase: tail.halfBase,
-            tailHeight: tail.height
+            padding: style.padding,
+            cornerRadius: style.cornerRadius,
+            tailHalfBase: style.tailHalfBase,
+            tailHeight: style.tailHeight
         )
+    }
+
+    /// Re-derives the live field's view anchor from its image point and the
+    /// current fit, then re-centres, re-scales and re-homes the open field.
+    /// Runs on canvas/window size changes; the stored anchor makes an
+    /// unchanged layout a no-op, so it cannot recurse.
+    private func repositionInlineTextEditorIfNeeded() {
+        guard let id = editingTextID,
+              textOverlay.isEditing,
+              let annotation = state.annotations.first(where: { $0.id == id }) else {
+            return
+        }
+        let layout = canvasLayout
+        let scale = max(layout.scale, 0.0001)
+        let centre = Self.viewPoint(
+            forImagePoint: annotation.points.first ?? .zero,
+            scale: scale,
+            origin: layout.origin
+        )
+        let anchor = InlineEditorAnchor(
+            centre: centre,
+            scale: scale,
+            fontSize: annotation.fontSize
+        )
+        guard anchor != inlineEditorAnchor else { return }
+
+        let style = Self.inlineTextStyle(for: annotation, scale: scale)
+        textOverlay.reposition(
+            center: centre,
+            font: style.font,
+            padding: style.padding,
+            cornerRadius: style.cornerRadius,
+            tailHalfBase: style.tailHalfBase,
+            tailHeight: style.tailHeight
+        )
+        inlineEditorAnchor = anchor
+        needsDisplay = true
     }
 
     /// One undo step per commit. Cancelling a new, empty annotation removes it;
@@ -792,6 +918,7 @@ final class CanvasView: NSView {
         editingTextID = nil
         editingTextIsNew = false
         editingTextOriginal = ""
+        inlineEditorAnchor = nil
         state.isInlineTextEditing = false
         state.finishTextEditing(id: id, commit: text, isNew: isNew, original: original)
         state.endGesture()

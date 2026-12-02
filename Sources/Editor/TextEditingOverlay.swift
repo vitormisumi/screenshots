@@ -193,6 +193,36 @@ final class TextEditingOverlay: NSObject, NSTextFieldDelegate {
         resizeToFitCurrentText()
     }
 
+    /// Re-anchors the open field after the canvas or window resizes: adopts the
+    /// new bubble centre and the style derived from the new fit, rebuilds both
+    /// frames around the new centre and re-homes the field editor. The
+    /// in-progress string and selection are preserved; this never commits.
+    func reposition(
+        center: CGPoint,
+        font: NSFont,
+        padding: CGSize,
+        cornerRadius: CGFloat,
+        tailHalfBase: CGFloat,
+        tailHeight: CGFloat
+    ) {
+        guard let field else { return }
+        bubbleCentre = center
+        self.padding = padding
+        self.tailHeight = tailHeight
+
+        field.font = font
+        applyTextInsets(to: field, textColor: field.textColor ?? .white, padding: padding)
+        backgroundView?.cornerRadius = cornerRadius
+        backgroundView?.tailHalfBase = tailHalfBase
+        backgroundView?.tailHeight = tailHeight
+
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.font = font
+        }
+
+        resizeToFitCurrentText()
+    }
+
     /// The text changed in the field editor. Grow or shrink the bubble right
     /// away instead of waiting for the commit to redraw the annotation.
     func controlTextDidChange(_ obj: Notification) {
