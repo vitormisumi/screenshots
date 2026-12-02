@@ -5,8 +5,7 @@ import XCTest
 @testable import Screenshots
 
 /// Covers the after-capture routing (spec §6): copy, save and their failure
-/// feedback. `.edit` still opens the editor window and is checked manually,
-/// because a unit test does not need to put a real window on screen.
+/// feedback, plus `.edit` inserting one entry and opening the editor for it.
 @MainActor
 final class CaptureActionTests: XCTestCase {
     private var suiteName: String!

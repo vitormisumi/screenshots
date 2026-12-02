@@ -197,6 +197,7 @@ final class CaptureCoordinator {
             kind: kind,
             settings: settings,
             onHUD: showHUD,
+            pasteboard: pasteboard,
             historyEntryID: historyEntryID,
             onImageExported: onImageExported
         )

@@ -99,6 +99,28 @@ final class HistoryIntegrationTests: XCTestCase {
         XCTAssertFalse(editor.window?.isVisible ?? true, "the successful copy closes the editor")
     }
 
+    // MARK: - Editor exports
+
+    func testEditorCopyWritesToTheCoordinatorPasteboard() throws {
+        let settings = makeSettings()
+        settings.afterCaptureAction = .edit
+        settings.saveDirectory = rootDirectory
+        let coordinator = makeCoordinator(settings: settings)
+
+        coordinator.finishCapture(try makeImage(width: 20, height: 10), kind: .screen)
+        let editor = try XCTUnwrap(coordinator.editors.first)
+
+        editor.exportCopy()
+
+        let items = try XCTUnwrap(
+            pasteboard.pasteboardItems,
+            "the editor forwards the coordinator's pasteboard"
+        )
+        XCTAssertEqual(items.count, 1)
+        XCTAssertTrue(items[0].types.contains(.png))
+        XCTAssertTrue(items[0].types.contains(.tiff))
+    }
+
     // MARK: - History entry editing
 
     func testOpenEditorUsesTheStoredImageAndReplacesTheEntryOnExport() throws {
@@ -107,12 +129,17 @@ final class HistoryIntegrationTests: XCTestCase {
         settings.saveDirectory = rootDirectory
         let coordinator = makeCoordinator(settings: settings)
 
-        coordinator.finishCapture(try makeImage(width: 24, height: 12), kind: .window)
+        let blue = NSColor(srgbRed: 0, green: 0.25, blue: 0.85, alpha: 1)
+        coordinator.finishCapture(try makeImage(width: 24, height: 12, background: blue), kind: .window)
         let entry = try XCTUnwrap(history.entries.first)
         for editor in coordinator.editors {
             editor.close()
         }
         let storedBefore = try XCTUnwrap(history.image(for: entry.id))
+
+        let storedPixel = pixel(storedBefore, x: 1, y: 1)
+        XCTAssertGreaterThan(storedPixel.b, 150, "the stored capture is blue, not white")
+        XCTAssertLessThan(storedPixel.r, 100, "the stored capture is blue, not black")
 
         coordinator.openEditor(for: entry)
 
@@ -121,6 +148,11 @@ final class HistoryIntegrationTests: XCTestCase {
         XCTAssertEqual(editor.kind, .window)
         XCTAssertEqual(editor.state.image.width, storedBefore.width)
         XCTAssertEqual(editor.state.image.height, storedBefore.height)
+        XCTAssertEqual(
+            pixel(editor.state.image, x: 1, y: 1),
+            storedPixel,
+            "the editor loads the stored image, not a blank fallback"
+        )
 
         editor.state.add(Annotation(
             kind: .rectangle,
