@@ -2642,6 +2642,80 @@ final class AnnotationTests: XCTestCase {
         XCTAssertNil(canvas.editingTextID)
     }
 
+    func testLiveTextFieldReanchorsOnCanvasResizeAndSkipsTheRepeatPass() throws {
+        let state = try makeState(width: 200, height: 150)
+        let canvas = CanvasView(state: state)
+        canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        state.tool = .text
+
+        // The press lands at the canvas centre, so the text anchor is the
+        // image point (100, 75) under the 1:1 fit.
+        canvas.mouseDown(
+            with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: 200, y: 150))
+        )
+
+        let annotation = try XCTUnwrap(state.annotations.first)
+        XCTAssertEqual(annotation.kind, .text)
+        XCTAssertTrue(state.isInlineTextEditing, "the text tool leaves its field open")
+        let imagePoint = try XCTUnwrap(annotation.points.first)
+        let field = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.first)
+
+        let initialScale = state.fitScale(
+            for: canvas.bounds.size,
+            backingScale: canvas.window?.backingScaleFactor ?? 1
+        )
+        XCTAssertEqual(initialScale, 1, accuracy: 0.0001, "the initial fit is 1:1")
+        let initialOrigin = CGPoint(
+            x: (canvas.bounds.width - state.imageSize.width * initialScale) / 2,
+            y: (canvas.bounds.height - state.imageSize.height * initialScale) / 2
+        )
+        let initialCentre = CanvasView.viewPoint(
+            forImagePoint: imagePoint,
+            scale: initialScale,
+            origin: initialOrigin
+        )
+        XCTAssertEqual(field.frame.midX, initialCentre.x, accuracy: 0.0001)
+        XCTAssertEqual(field.frame.midY, initialCentre.y, accuracy: 0.0001)
+        let initialWidth = field.frame.width
+
+        // Halving the canvas halves the fit. The live field must follow the
+        // image point under the new layout and scale its size with it.
+        canvas.setFrameSize(CGSize(width: 100, height: 75))
+        let newScale = state.fitScale(
+            for: canvas.bounds.size,
+            backingScale: canvas.window?.backingScaleFactor ?? 1
+        )
+        XCTAssertEqual(newScale, 0.5, accuracy: 0.0001)
+        let newOrigin = CGPoint(
+            x: (canvas.bounds.width - state.imageSize.width * newScale) / 2,
+            y: (canvas.bounds.height - state.imageSize.height * newScale) / 2
+        )
+        let newCentre = CanvasView.viewPoint(
+            forImagePoint: imagePoint,
+            scale: newScale,
+            origin: newOrigin
+        )
+        XCTAssertEqual(field.frame.midX, newCentre.x, accuracy: 0.0001)
+        XCTAssertEqual(field.frame.midY, newCentre.y, accuracy: 0.0001)
+        let style = CanvasView.inlineTextStyle(for: annotation, scale: newScale)
+        let expectedSize = TextEditingOverlay.fieldFrame(
+            text: field.stringValue,
+            font: style.font,
+            padding: style.padding
+        ).size
+        XCTAssertEqual(field.frame.width, expectedSize.width, accuracy: 0.0001)
+        XCTAssertEqual(field.frame.height, expectedSize.height, accuracy: 0.0001)
+        XCTAssertLessThan(field.frame.width, initialWidth, "the bubble shrinks with the fit")
+
+        // A second pass at the same size changes nothing: the stored anchor
+        // guard skips it, so even a field frame out of step with that anchor
+        // stays put instead of being corrected.
+        field.frame = field.frame.offsetBy(dx: 25, dy: 10)
+        let nudged = field.frame
+        canvas.setFrameSize(CGSize(width: 100, height: 75))
+        XCTAssertEqual(field.frame, nudged, "an unchanged layout does not reposition again")
+    }
+
     func testRulerLabelRoundsImagePixelsAndIgnoresTheViewScale() throws {
         let state = try makeState(width: 800, height: 400)
         let ruler = Annotation(
