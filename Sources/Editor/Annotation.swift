@@ -163,7 +163,7 @@ struct Annotation: Identifiable, Equatable {
         case .highlighter:
             return Self.polylineBounds(points, padding: lineWidth / 2)
         case .text:
-            return textBounds
+            return textBubbleBounds
         case .counter:
             return counterBounds
         case .line, .arrow, .ruler:
@@ -194,7 +194,18 @@ struct Annotation: Identifiable, Equatable {
             }
             return false
         case .text:
-            return textBounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+            guard !text.isEmpty else { return false }
+            if textBubbleRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point) {
+                return true
+            }
+            let tail = textTailPoints
+            if Self.triangle(tail, contains: point) {
+                return true
+            }
+            return (0..<tail.count).contains { index in
+                Self.distance(from: point, toSegment: tail[index], tail[(index + 1) % tail.count])
+                    <= tolerance
+            }
         case .counter:
             let radius = counterDiameter / 2
             let circle = counterBounds
@@ -309,6 +320,54 @@ struct Annotation: Identifiable, Equatable {
             origin: origin,
             size: CGSize(width: max(measurement.width, 1), height: measurement.height)
         )
+    }
+
+    /// The bubble behind the glyphs: the glyph box grown by the approved
+    /// padding of 0.4 × the font size horizontally and 0.25 × vertically.
+    var textBubbleRect: CGRect {
+        textBounds.insetBy(dx: -fontSize * 0.4, dy: -fontSize * 0.25)
+    }
+
+    /// The bubble's corner radius: 0.35 × the font size.
+    var textBubbleCornerRadius: CGFloat {
+        fontSize * 0.35
+    }
+
+    /// The tail below the bubble: its base sits on the bubble's bottom edge,
+    /// centred, half-width 0.22 × the font size, and its tip hangs 0.35 × the
+    /// font size below the edge. Drawn with the bubble's fill.
+    var textTailPoints: [CGPoint] {
+        let bubble = textBubbleRect
+        let halfBase = fontSize * 0.22
+        let length = fontSize * 0.35
+        return [
+            CGPoint(x: bubble.midX - halfBase, y: bubble.maxY),
+            CGPoint(x: bubble.midX + halfBase, y: bubble.maxY),
+            CGPoint(x: bubble.midX, y: bubble.maxY + length),
+        ]
+    }
+
+    /// Everything a text annotation draws: the bubble plus its tail, so
+    /// selection and drag bounds include the tail.
+    var textBubbleBounds: CGRect {
+        let tail = textTailPoints
+        guard let first = tail.first else { return textBubbleRect }
+        var minX = first.x
+        var maxX = first.x
+        var minY = first.y
+        var maxY = first.y
+        for point in tail.dropFirst() {
+            minX = min(minX, point.x)
+            maxX = max(maxX, point.x)
+            minY = min(minY, point.y)
+            maxY = max(maxY, point.y)
+        }
+        return textBubbleRect.union(CGRect(
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY
+        ))
     }
 
     /// Counter diameter is stored in `fontSize` so the option bar and selection

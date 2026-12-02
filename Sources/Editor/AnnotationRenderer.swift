@@ -191,12 +191,46 @@ enum AnnotationRenderer {
         context.strokePath()
     }
 
+    /// Text draws as a filled bubble in the annotation colour with white
+    /// glyphs on top. The annotation colour is the bubble fill, not the glyph
+    /// colour; the glyph box still starts at `points[0]`.
     private static func drawText(_ annotation: Annotation, in context: CGContext) {
         guard !annotation.text.isEmpty else { return }
+
+        let bubble = annotation.textBubbleRect
+        let tail = annotation.textTailPoints
+        let radius = annotation.textBubbleCornerRadius
+
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        let fill = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
+        context.setFillColor(fill.cgColor)
+
+        context.addPath(CGPath(
+            roundedRect: bubble,
+            cornerWidth: radius,
+            cornerHeight: radius,
+            transform: nil
+        ))
+        context.fillPath()
+
+        if tail.count == 3 {
+            // The tail's base overlaps the bubble by one point so the shared
+            // edge does not leave a hairline seam.
+            let overlap = min(1, radius)
+            context.beginPath()
+            context.move(to: CGPoint(x: tail[0].x, y: tail[0].y - overlap))
+            context.addLine(to: CGPoint(x: tail[1].x, y: tail[1].y - overlap))
+            context.addLine(to: tail[2])
+            context.closePath()
+            context.fillPath()
+        }
+
         drawTextImage(
             annotation.text,
             font: annotation.textFont,
-            color: annotation.color,
+            color: .white,
             at: annotation.points.first ?? .zero,
             in: context
         )
