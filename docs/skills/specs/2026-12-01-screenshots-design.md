@@ -210,7 +210,9 @@ Interaction rules:
   pasteboard, updates the history entry, closes the editor, shows the HUD.
   `⌘S` writes the PNG via §6, updates history, closes, HUD with the filename.
   If inline text is active, the first `Esc` cancels that text and `⌘S` first
-  commits it.
+  commits it; `⌘C` stays with the field while editing so selected text can be
+  copied, and copies the image otherwise. The editor also shows bottom-right
+  Copy and Save pills with the same actions.
 
 ### 5. History
 

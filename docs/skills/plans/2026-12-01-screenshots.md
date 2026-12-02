@@ -397,8 +397,9 @@ the after-capture action setting (edit/copy/save).
    template and shows the written filename. (test: dimensions and pasteboard
    types; manual: verify file)
 3. Editor shortcuts: `Esc` = copy + close (first `Esc` cancels active text,
-   `⌘S` commits text first), `⌘C` copy, `⌘S` save, `⌘Z`/`⇧⌘Z`, `Delete`,
-   arrow nudges, tool letters. (manual: each)
+   `⌘S` commits text first, `⌘C` goes to the field while editing and copies the
+   image otherwise), `⌘C` copy, `⌘S` save, `⌘Z`/`⇧⌘Z`, `Delete`, arrow nudges,
+   tool letters; bottom-right Copy/Save pills. (manual: each)
 4. Copy/save close the editor and show the HUD; closing via the traffic light
    discards annotations silently. (manual)
 5. Coordinator after-action: `edit` opens the editor, `copy` writes the
