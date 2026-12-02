@@ -190,10 +190,10 @@ final class StatusItemController: NSObject {
 
     private static func modifierMask(from carbonModifiers: UInt32) -> NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []
-        if carbonModifiers & 256 != 0 { flags.insert(.command) }
-        if carbonModifiers & 512 != 0 { flags.insert(.shift) }
-        if carbonModifiers & 2048 != 0 { flags.insert(.option) }
-        if carbonModifiers & 4096 != 0 { flags.insert(.control) }
+        if carbonModifiers & HotkeyConfig.command != 0 { flags.insert(.command) }
+        if carbonModifiers & HotkeyConfig.shift != 0 { flags.insert(.shift) }
+        if carbonModifiers & HotkeyConfig.option != 0 { flags.insert(.option) }
+        if carbonModifiers & HotkeyConfig.control != 0 { flags.insert(.control) }
         return flags
     }
 }

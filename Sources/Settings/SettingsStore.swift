@@ -15,7 +15,7 @@ struct HotkeyConfig: Codable, Equatable, Sendable {
     var modifiers: UInt32
 
     /// ⌘ + ⇧
-    static let commandShift: UInt32 = 768
+    static let commandShift: UInt32 = command | shift
 
     static let screenDefault = makeDefault(18)
     static let areaDefault = makeDefault(19)
@@ -98,6 +98,7 @@ extension HotkeyConfig {
         let punctuation: [(UInt32, String)] = [
             (27, "-"), (24, "="), (33, "["), (30, "]"), (42, "\\"),
             (41, ";"), (39, "'"), (43, ","), (47, "."), (44, "/"), (50, "`"),
+            (10, "§"),
         ]
         for (keyCode, character) in punctuation {
             table[keyCode] = KeyDefinition(label: character, menuEquivalent: character)
@@ -133,6 +134,22 @@ extension HotkeyConfig {
 
         return table
     }()
+
+    /// Shortcuts owned by the app's own menu: ⌘Q, ⌘Y and ⌘,. A capture binding
+    /// that matches one of them would shadow (or be shadowed by) the menu, so
+    /// validation rejects it with `.reserved`.
+    static let reservedShortcuts: [HotkeyConfig] = [
+        reserved(12), // ⌘Q
+        reserved(16), // ⌘Y
+        reserved(43), // ⌘,
+    ]
+
+    private static func reserved(_ keyCode: UInt32) -> HotkeyConfig {
+        guard let config = HotkeyConfig(keyCode: keyCode, modifiers: command) else {
+            preconditionFailure("reserved shortcuts must be valid")
+        }
+        return config
+    }
 
     /// Only the four Carbon modifier bits.
     var carbonModifiers: UInt32 {
@@ -175,12 +192,14 @@ extension HotkeyConfig {
         case unsupportedKey
         case invalidModifiers
         case duplicate
+        case reserved
     }
 
     /// Validates a candidate shortcut for `kind`. The checks run in a fixed
     /// order: unsupported key, invalid modifier bits, missing ⌘/⌥/⌃, duplicate
-    /// against another kind. A binding that matches the kind's own current
-    /// shortcut is not a duplicate.
+    /// against another kind, then a match with the app's own menu shortcuts
+    /// (`.reserved`). A binding that matches the kind's own current shortcut is
+    /// not a duplicate.
     static func validate(
         _ candidate: HotkeyConfig,
         for kind: CaptureKind,
@@ -191,6 +210,9 @@ extension HotkeyConfig {
         guard candidate.modifiers & activatingModifiers != 0 else { return .missingModifier }
         for (otherKind, other) in configs where otherKind != kind {
             if candidate.collides(with: other) { return .duplicate }
+        }
+        for reserved in reservedShortcuts where candidate.collides(with: reserved) {
+            return .reserved
         }
         return .valid
     }

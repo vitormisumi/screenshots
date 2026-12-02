@@ -82,11 +82,28 @@ final class HotkeyConfigTests: XCTestCase {
         XCTAssertEqual(config(53).displayString, "⌘⎋")
     }
 
+    func testDisplayStringShowsOptionOnlyAndControlOnly() {
+        XCTAssertEqual(config(0, HotkeyConfig.option).displayString, "⌥A")
+        XCTAssertEqual(config(0, HotkeyConfig.control).displayString, "⌃A")
+    }
+
+    func testDisplayStringShowsTheSectionSignForKeyCodeTen() {
+        XCTAssertEqual(config(10).displayString, "⌘§")
+    }
+
     func testDisplayStringUsesQuestionMarkForAnUnknownKey() {
-        XCTAssertEqual(config(10).displayString, "⌘?")
+        XCTAssertEqual(config(82).displayString, "⌘?")
     }
 
     // MARK: - Carbon modifiers
+
+    func testModifierConstantsMatchTheCarbonValues() {
+        XCTAssertEqual(
+            [HotkeyConfig.command, HotkeyConfig.shift, HotkeyConfig.option, HotkeyConfig.control],
+            [256, 512, 2048, 4096]
+        )
+        XCTAssertEqual(HotkeyConfig.commandShift, HotkeyConfig.command | HotkeyConfig.shift)
+    }
 
     func testCarbonModifiersKeepsOnlyTheFourCarbonBits() {
         var striped = config(18, HotkeyConfig.command)
@@ -115,7 +132,7 @@ final class HotkeyConfigTests: XCTestCase {
     }
 
     func testIsValidRejectsAnUnknownKeyCode() {
-        XCTAssertFalse(config(10).isValid)
+        XCTAssertFalse(config(82).isValid)
     }
 
     func testIsValidRejectsUnsupportedModifierBits() {
@@ -134,7 +151,7 @@ final class HotkeyConfigTests: XCTestCase {
     }
 
     func testFailableInitAcceptsAnUnknownKeyAndLeavesRejectionToValidation() {
-        let unknown = HotkeyConfig(keyCode: 10, modifiers: HotkeyConfig.command)
+        let unknown = HotkeyConfig(keyCode: 82, modifiers: HotkeyConfig.command)
 
         XCTAssertNotNil(unknown, "the initializer only gates modifiers")
         XCTAssertFalse(unknown!.isValid, "isValid applies the key allowlist")
@@ -181,7 +198,7 @@ final class HotkeyConfigTests: XCTestCase {
     }
 
     func testValidateReportsAnUnsupportedKeyBeforeAnythingElse() {
-        var candidate = config(10, HotkeyConfig.command)
+        var candidate = config(82, HotkeyConfig.command)
         candidate.modifiers = 0
 
         XCTAssertEqual(
@@ -221,6 +238,70 @@ final class HotkeyConfigTests: XCTestCase {
         )
     }
 
+    // MARK: - Reserved shortcuts
+
+    func testReservedShortcutsAreTheThreeCommandOnlyMenuShortcuts() {
+        XCTAssertEqual(HotkeyConfig.reservedShortcuts.map(\.keyCode), [12, 16, 43])
+        XCTAssertTrue(
+            HotkeyConfig.reservedShortcuts.allSatisfy { $0.modifiers == HotkeyConfig.command },
+            "the app's own menu shortcuts are command-only"
+        )
+    }
+
+    func testValidateRejectsTheMenuBarShortcutsForEveryKind() {
+        let reserved = [config(12), config(16), config(43)]
+
+        for kind in CaptureKind.allCases {
+            for shortcut in reserved {
+                XCTAssertEqual(
+                    HotkeyConfig.validate(shortcut, for: kind, configs: [:]),
+                    .reserved,
+                    "\(shortcut.displayString) is reserved for the app's menu"
+                )
+            }
+        }
+    }
+
+    func testReservedCheckDoesNotAffectNormalBindings() {
+        let shifted = config(12, HotkeyConfig.command | HotkeyConfig.shift)
+        let option = config(12, HotkeyConfig.option)
+
+        XCTAssertEqual(HotkeyConfig.validate(config(0), for: .screen, configs: [:]), .valid)
+        XCTAssertEqual(HotkeyConfig.validate(shifted, for: .screen, configs: [:]), .valid)
+        XCTAssertEqual(HotkeyConfig.validate(option, for: .screen, configs: [:]), .valid)
+    }
+
+    func testReservedCheckRunsAfterDuplicateDetection() {
+        let candidate = config(12)
+        let configs: [CaptureKind: HotkeyConfig] = [.window: candidate]
+
+        XCTAssertEqual(
+            HotkeyConfig.validate(candidate, for: .screen, configs: configs),
+            .duplicate,
+            "a collision with another capture kind is reported first"
+        )
+    }
+
+    func testReservedCheckRunsAfterInvalidModifierBits() {
+        var candidate = config(12)
+        candidate.modifiers |= 0x2000
+
+        XCTAssertEqual(
+            HotkeyConfig.validate(candidate, for: .screen, configs: [:]),
+            .invalidModifiers
+        )
+    }
+
+    func testReservedCheckRunsAfterMissingModifier() {
+        var candidate = config(12)
+        candidate.modifiers = HotkeyConfig.shift
+
+        XCTAssertEqual(
+            HotkeyConfig.validate(candidate, for: .screen, configs: [:]),
+            .missingModifier
+        )
+    }
+
     // MARK: - Codable
 
     func testHotkeyConfigRoundTripsThroughJSON() throws {
@@ -240,11 +321,16 @@ final class HotkeyConfigTests: XCTestCase {
         XCTAssertEqual(config(48).menuKeyEquivalent, "\t")
         XCTAssertEqual(config(49).menuKeyEquivalent, " ")
         XCTAssertEqual(config(53).menuKeyEquivalent, "\u{1b}")
+        XCTAssertEqual(config(10).menuKeyEquivalent, "§")
     }
 
     func testMenuKeyEquivalentIsEmptyForKeysAMenuCannotExpress() {
         XCTAssertEqual(config(122).menuKeyEquivalent, "")
         XCTAssertEqual(config(123).menuKeyEquivalent, "")
+    }
+
+    func testMenuKeyEquivalentIsEmptyForAnUnknownKeyCode() {
+        XCTAssertEqual(config(82).menuKeyEquivalent, "")
     }
 
     func testMenuKeyEquivalentIsEmptyForAnInvalidConfig() {
@@ -274,6 +360,21 @@ final class HotkeyConfigTests: XCTestCase {
         )
     }
 
+    func testCaptureItemTranslatesOptionAndControlMasks() throws {
+        let store = SettingsStore(defaults: defaults)
+        let controller = makeController(settings: store)
+
+        store.hotkeyScreen = config(0, HotkeyConfig.option)
+        controller.refresh()
+        var item = try XCTUnwrap(menuItem(titled: "Capture Screen", in: controller.menu))
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.option])
+
+        store.hotkeyScreen = config(0, HotkeyConfig.control)
+        controller.refresh()
+        item = try XCTUnwrap(menuItem(titled: "Capture Screen", in: controller.menu))
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.control])
+    }
+
     func testCaptureItemHasNoKeyEquivalentForAnInvalidConfig() throws {
         let store = SettingsStore(defaults: defaults)
         var invalid = config(18)
@@ -301,6 +402,16 @@ final class HotkeyConfigTests: XCTestCase {
         let item = try XCTUnwrap(menuItem(titled: "Capture Area", in: controller.menu))
         XCTAssertEqual(item.keyEquivalent, "0")
         XCTAssertEqual(item.keyEquivalentModifierMask, [.command])
+
+        store.hotkeyWindow = config(18)
+
+        drainMainRunLoop {
+            self.menuItem(titled: "Capture Window", in: controller.menu)?.keyEquivalent == "1"
+        }
+
+        let windowItem = try XCTUnwrap(menuItem(titled: "Capture Window", in: controller.menu))
+        XCTAssertEqual(windowItem.keyEquivalent, "1")
+        XCTAssertEqual(windowItem.keyEquivalentModifierMask, [.command])
     }
 
     // MARK: - Helpers
@@ -320,7 +431,7 @@ final class HotkeyConfigTests: XCTestCase {
     private func drainMainRunLoop(until condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(2)
         while !condition() && Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
     }
 }
