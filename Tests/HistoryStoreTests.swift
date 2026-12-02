@@ -257,6 +257,83 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: entry).path))
     }
 
+    // MARK: - Delete all
+
+    func testDeleteAllRemovesEveryEntryAndFileAndInvalidatesThumbnails() throws {
+        let store = HistoryStore(directory: directory)
+        var inserted: [HistoryEntry] = []
+        for index in 0..<3 {
+            inserted.append(
+                try store.insert(
+                    image: try makeImage(width: 20 + index, height: 10),
+                    kind: .screen,
+                    date: date(Double(index) * 10)
+                )
+            )
+            XCTAssertNotNil(store.thumbnail(for: inserted[index].id))
+        }
+
+        try store.deleteAll()
+
+        XCTAssertTrue(store.entries.isEmpty)
+        for entry in inserted {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: entry).path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: entry).path))
+            XCTAssertNil(
+                store.thumbnail(for: entry.id),
+                "deleteAll must invalidate the cached thumbnail"
+            )
+        }
+
+        let reloaded = HistoryStore(directory: directory)
+        XCTAssertTrue(reloaded.entries.isEmpty)
+    }
+
+    func testDeleteAllOnEmptyStoreIsANoOp() throws {
+        let store = HistoryStore(directory: directory)
+
+        XCTAssertNoThrow(try store.deleteAll())
+
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testDeleteAllAttemptsEveryEntryAndThrowsTheFirstFailure() throws {
+        let store = HistoryStore(directory: directory)
+        let blocked = try store.insert(
+            image: try makeImage(width: 10, height: 8),
+            kind: .screen,
+            date: date(0)
+        )
+        let other = try store.insert(
+            image: try makeImage(width: 12, height: 9),
+            kind: .area,
+            date: date(10)
+        )
+
+        // An immutable PNG makes that one removal fail.
+        try FileManager.default.setAttributes(
+            [.immutable: true],
+            ofItemAtPath: pngURL(for: blocked).path
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.immutable: false],
+                ofItemAtPath: pngURL(for: blocked).path
+            )
+        }
+
+        XCTAssertThrowsError(try store.deleteAll())
+
+        XCTAssertTrue(store.entries.isEmpty, "the in-memory entries are cleared even on failure")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: other).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: other).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jsonURL(for: blocked).path))
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: pngURL(for: blocked).path),
+            "the removal that failed is left on disk"
+        )
+    }
+
     // MARK: - Prune
 
     func testPruneKeepsNewestAndDeletesOldestFiles() throws {

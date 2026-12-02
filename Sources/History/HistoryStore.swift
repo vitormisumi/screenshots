@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Observation
 
 /// File-backed screenshot history (spec §5).
 ///
@@ -18,6 +19,7 @@ import ImageIO
 /// JSON writes, or a failed restore, can leave a PNG and sidecar that describe
 /// different images.
 @MainActor
+@Observable
 final class HistoryStore {
     enum StoreError: Swift.Error {
         case encodingFailed
@@ -32,13 +34,13 @@ final class HistoryStore {
     private(set) var entries: [HistoryEntry]
     let limit: Int
 
-    private let thumbnails: NSCache<NSString, CGImage> = {
+    @ObservationIgnored private let thumbnails: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = HistoryStore.thumbnailCacheCostLimit
         return cache
     }()
     /// Thumbnail cache keys per entry, so every size can be invalidated.
-    private var thumbnailKeys: [UUID: Set<String>] = [:]
+    @ObservationIgnored private var thumbnailKeys: [UUID: Set<String>] = [:]
 
     init(directory: URL, limit: Int = 200) {
         self.directory = directory
@@ -112,6 +114,36 @@ final class HistoryStore {
             try removeFileIfPresent(pngURL(for: entryID))
         } catch {
             failure = failure ?? error
+        }
+        if let failure {
+            throw failure
+        }
+    }
+
+    /// Removes every entry and both files of each. Every file removal is
+    /// attempted even when one fails; the in-memory entries and their cached
+    /// thumbnails are cleared regardless, and the first removal error is thrown
+    /// at the end. An empty store is a no-op.
+    func deleteAll() throws {
+        guard !entries.isEmpty else { return }
+        let ids = entries.map(\.id)
+        entries.removeAll()
+        for id in ids {
+            invalidateThumbnails(for: id)
+        }
+
+        var failure: Swift.Error?
+        for id in ids {
+            do {
+                try removeFileIfPresent(pngURL(for: id))
+            } catch {
+                failure = failure ?? error
+            }
+            do {
+                try removeFileIfPresent(jsonURL(for: id))
+            } catch {
+                failure = failure ?? error
+            }
         }
         if let failure {
             throw failure

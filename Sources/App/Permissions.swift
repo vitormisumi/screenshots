@@ -16,6 +16,34 @@ enum Permissions {
             && nsError.code == SCStreamError.userDeclined.rawValue
     }
 
+    static let accessibilitySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    )!
+
+    /// Shown when a history paste had to fall back to copying because synthetic
+    /// keystrokes are not allowed.
+    static func accessibilityDeniedAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Paste needs Accessibility access"
+        alert.informativeText = """
+            The screenshot was copied to the clipboard. Allow Screenshots under \
+            System Settings › Privacy & Security › Accessibility to paste it \
+            automatically.
+            """
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "OK")
+        return alert
+    }
+
+    static func presentAccessibilityDeniedAlert() {
+        NSApp.activate()
+        let alert = accessibilityDeniedAlert()
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(accessibilitySettingsURL)
+        }
+    }
+
     static func screenRecordingDeniedAlert() -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
