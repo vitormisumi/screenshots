@@ -17,9 +17,25 @@ struct HotkeyConfig: Codable, Equatable, Sendable {
     /// ⌘ + ⇧
     static let commandShift: UInt32 = 768
 
-    static let screenDefault = HotkeyConfig(keyCode: 18, modifiers: commandShift)
-    static let areaDefault = HotkeyConfig(keyCode: 19, modifiers: commandShift)
-    static let windowDefault = HotkeyConfig(keyCode: 20, modifiers: commandShift)
+    static let screenDefault = makeDefault(18)
+    static let areaDefault = makeDefault(19)
+    static let windowDefault = makeDefault(20)
+
+    /// Creates a config when the modifier bits are a subset of the four Carbon
+    /// modifiers and at least one of ⌘/⌥/⌃ is present. The key-code allowlist
+    /// is applied by `isValid`, so an unknown key code is accepted here and
+    /// rejected by validation.
+    ///
+    /// Lives in the type body on purpose: an initializer in an extension would
+    /// collide with the synthesized memberwise initializer.
+    init?(keyCode: UInt32, modifiers: UInt32) {
+        guard modifiers & ~Self.allowedModifiers == 0,
+              modifiers & Self.activatingModifiers != 0 else {
+            return nil
+        }
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
 
     static func defaultValue(for kind: CaptureKind) -> HotkeyConfig {
         switch kind {
@@ -27,6 +43,156 @@ struct HotkeyConfig: Codable, Equatable, Sendable {
         case .area: return areaDefault
         case .window: return windowDefault
         }
+    }
+
+    private static func makeDefault(_ keyCode: UInt32) -> HotkeyConfig {
+        guard let config = HotkeyConfig(keyCode: keyCode, modifiers: commandShift) else {
+            preconditionFailure("default hotkeys must be valid")
+        }
+        return config
+    }
+}
+
+// MARK: - Hotkey codec (spec §1 menu, §6 Shortcuts)
+
+extension HotkeyConfig {
+    /// Carbon virtual modifier masks.
+    static let command: UInt32 = 256
+    static let shift: UInt32 = 512
+    static let option: UInt32 = 2048
+    static let control: UInt32 = 4096
+
+    /// Every modifier bit the app understands.
+    static let allowedModifiers: UInt32 = command | shift | option | control
+    /// At least one of these is required; shift alone cannot make a shortcut.
+    static let activatingModifiers: UInt32 = command | option | control
+
+    private struct KeyDefinition {
+        let label: String
+        let menuEquivalent: String?
+    }
+
+    /// Keys the app can bind, in ANSI layout terms. Keypad keys are deliberately
+    /// absent: their glyphs would be ambiguous with the main digits and a menu
+    /// key equivalent cannot express them.
+    private static let keys: [UInt32: KeyDefinition] = {
+        var table: [UInt32: KeyDefinition] = [:]
+
+        let letterCodes: [UInt32] = [
+            0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46,
+            45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6,
+        ]
+        for (offset, keyCode) in letterCodes.enumerated() {
+            let letter = String(UnicodeScalar(UInt8(65 + offset)))
+            table[keyCode] = KeyDefinition(label: letter, menuEquivalent: letter.lowercased())
+        }
+
+        let digitCodes: [(UInt32, String)] = [
+            (18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"),
+            (22, "6"), (26, "7"), (28, "8"), (25, "9"), (29, "0"),
+        ]
+        for (keyCode, digit) in digitCodes {
+            table[keyCode] = KeyDefinition(label: digit, menuEquivalent: digit)
+        }
+
+        let punctuation: [(UInt32, String)] = [
+            (27, "-"), (24, "="), (33, "["), (30, "]"), (42, "\\"),
+            (41, ";"), (39, "'"), (43, ","), (47, "."), (44, "/"), (50, "`"),
+        ]
+        for (keyCode, character) in punctuation {
+            table[keyCode] = KeyDefinition(label: character, menuEquivalent: character)
+        }
+
+        let namedKeys: [(UInt32, String, String?)] = [
+            (49, "Space", " "),
+            (36, "↩", "\r"),
+            (48, "⇥", "\t"),
+            (51, "⌫", nil),
+            (117, "⌦", nil),
+            (53, "⎋", "\u{1b}"),
+            (123, "←", nil),
+            (124, "→", nil),
+            (125, "↓", nil),
+            (126, "↑", nil),
+            (115, "↖", nil),
+            (119, "↘", nil),
+            (116, "⇞", nil),
+            (121, "⇟", nil),
+        ]
+        for (keyCode, label, menuEquivalent) in namedKeys {
+            table[keyCode] = KeyDefinition(label: label, menuEquivalent: menuEquivalent)
+        }
+
+        let functionKeys: [UInt32] = [
+            122, 120, 99, 118, 96, 97, 98, 100, 101, 109,
+            103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
+        ]
+        for (offset, keyCode) in functionKeys.enumerated() {
+            table[keyCode] = KeyDefinition(label: "F\(offset + 1)", menuEquivalent: nil)
+        }
+
+        return table
+    }()
+
+    /// Only the four Carbon modifier bits.
+    var carbonModifiers: UInt32 {
+        modifiers & Self.allowedModifiers
+    }
+
+    /// A bindable key with a supported modifier set and at least one of ⌘/⌥/⌃.
+    var isValid: Bool {
+        Self.keys[keyCode] != nil
+            && modifiers & ~Self.allowedModifiers == 0
+            && modifiers & Self.activatingModifiers != 0
+    }
+
+    /// macOS glyph order (`⌃⌥⇧⌘`) followed by the key label; unknown keys show
+    /// `?` after the modifiers.
+    var displayString: String {
+        var result = ""
+        if modifiers & Self.control != 0 { result += "⌃" }
+        if modifiers & Self.option != 0 { result += "⌥" }
+        if modifiers & Self.shift != 0 { result += "⇧" }
+        if modifiers & Self.command != 0 { result += "⌘" }
+        result += Self.keys[keyCode]?.label ?? "?"
+        return result
+    }
+
+    /// The `NSMenuItem.keyEquivalent` for this shortcut, or `""` when the key
+    /// cannot be expressed as a menu key equivalent or the config is invalid.
+    var menuKeyEquivalent: String {
+        guard isValid, let key = Self.keys[keyCode] else { return "" }
+        return key.menuEquivalent ?? ""
+    }
+
+    func collides(with other: HotkeyConfig) -> Bool {
+        keyCode == other.keyCode && carbonModifiers == other.carbonModifiers
+    }
+
+    enum HotkeyValidation: Equatable {
+        case valid
+        case missingModifier
+        case unsupportedKey
+        case invalidModifiers
+        case duplicate
+    }
+
+    /// Validates a candidate shortcut for `kind`. The checks run in a fixed
+    /// order: unsupported key, invalid modifier bits, missing ⌘/⌥/⌃, duplicate
+    /// against another kind. A binding that matches the kind's own current
+    /// shortcut is not a duplicate.
+    static func validate(
+        _ candidate: HotkeyConfig,
+        for kind: CaptureKind,
+        configs: [CaptureKind: HotkeyConfig]
+    ) -> HotkeyValidation {
+        guard keys[candidate.keyCode] != nil else { return .unsupportedKey }
+        guard candidate.modifiers & ~allowedModifiers == 0 else { return .invalidModifiers }
+        guard candidate.modifiers & activatingModifiers != 0 else { return .missingModifier }
+        for (otherKind, other) in configs where otherKind != kind {
+            if candidate.collides(with: other) { return .duplicate }
+        }
+        return .valid
     }
 }
 

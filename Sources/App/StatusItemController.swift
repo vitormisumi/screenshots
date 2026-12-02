@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 
 /// Owns the menu bar status item and its menu. Items for features that are not
 /// implemented yet stay disabled rather than pretending to work.
@@ -26,6 +27,7 @@ final class StatusItemController: NSObject {
         configureStatusItem()
         menu.autoenablesItems = false
         rebuildMenu()
+        observeHotkeys()
     }
 
     deinit {
@@ -119,12 +121,35 @@ final class StatusItemController: NSObject {
         kind: CaptureKind,
         enabled: Bool
     ) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: Self.character(for: settings.hotkeyConfigs[kind]))
-        if let modifiers = settings.hotkeyConfigs[kind]?.modifiers {
-            item.keyEquivalentModifierMask = Self.modifierMask(from: modifiers)
+        let config = settings.hotkeyConfigs[kind]
+        let item = NSMenuItem(
+            title: title,
+            action: action,
+            keyEquivalent: config?.menuKeyEquivalent ?? ""
+        )
+        if let config, config.isValid {
+            item.keyEquivalentModifierMask = Self.modifierMask(from: config.carbonModifiers)
         }
         item.isEnabled = enabled
         return item
+    }
+
+    /// Rebuilds the menu when a shortcut changes. Observation fires before the
+    /// change is applied, so the refresh is hopped to the main queue and the
+    /// tracking is re-armed afterwards. The closure captures `self` weakly, so
+    /// the registration does not keep the controller alive.
+    private func observeHotkeys() {
+        withObservationTracking {
+            _ = settings.hotkeyScreen
+            _ = settings.hotkeyArea
+            _ = settings.hotkeyWindow
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refresh()
+                self.observeHotkeys()
+            }
+        }
     }
 
     // MARK: - Actions
@@ -162,17 +187,6 @@ final class StatusItemController: NSObject {
     }
 
     // MARK: - Hotkey mapping
-
-    /// Minimal key-code to menu-equivalent mapping for the three default
-    /// shortcuts. Task 8 replaces this with the full hotkey codec.
-    private static func character(for config: HotkeyConfig?) -> String {
-        switch config?.keyCode {
-        case 18: return "1"
-        case 19: return "2"
-        case 20: return "3"
-        default: return ""
-        }
-    }
 
     private static func modifierMask(from carbonModifiers: UInt32) -> NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []

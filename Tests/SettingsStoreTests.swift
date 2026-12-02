@@ -87,15 +87,21 @@ final class SettingsStoreTests: XCTestCase {
 
     func testHotkeyConfigsRoundTripThroughIndividualDefaults() {
         let store = SettingsStore(defaults: defaults)
-        store.hotkeyScreen = HotkeyConfig(keyCode: 0, modifiers: 256)
-        store.hotkeyArea = HotkeyConfig(keyCode: 1, modifiers: 512)
-        store.hotkeyWindow = HotkeyConfig(keyCode: 2, modifiers: 4096)
+        // Shift alone is not a valid shortcut but is still storable, so build
+        // it through the valid initializer and mutate the modifier bits.
+        let screen = HotkeyConfig(keyCode: 0, modifiers: 256)!
+        var area = HotkeyConfig(keyCode: 1, modifiers: 256)!
+        area.modifiers = 512
+        let window = HotkeyConfig(keyCode: 2, modifiers: 4096)!
+        store.hotkeyScreen = screen
+        store.hotkeyArea = area
+        store.hotkeyWindow = window
 
         let reloaded = SettingsStore(defaults: defaults)
 
-        XCTAssertEqual(reloaded.hotkeyScreen, HotkeyConfig(keyCode: 0, modifiers: 256))
-        XCTAssertEqual(reloaded.hotkeyArea, HotkeyConfig(keyCode: 1, modifiers: 512))
-        XCTAssertEqual(reloaded.hotkeyWindow, HotkeyConfig(keyCode: 2, modifiers: 4096))
+        XCTAssertEqual(reloaded.hotkeyScreen, screen)
+        XCTAssertEqual(reloaded.hotkeyArea, area)
+        XCTAssertEqual(reloaded.hotkeyWindow, window)
         XCTAssertNotNil(defaults.data(forKey: "hotkeyScreen"))
     }
 
@@ -119,7 +125,9 @@ final class SettingsStoreTests: XCTestCase {
         store.solidBackgroundColorHex = "#000000"
         store.launchAtLogin = true
         store.hasShownHotkeyConflictNotice = true
-        store.hotkeyConfigs[.window] = HotkeyConfig(keyCode: 99, modifiers: 0)
+        var invalidWindow = HotkeyConfig(keyCode: 99, modifiers: 256)!
+        invalidWindow.modifiers = 0
+        store.hotkeyConfigs[.window] = invalidWindow
 
         store.reset()
 
@@ -165,7 +173,7 @@ final class SettingsStoreTests: XCTestCase {
     // MARK: - Codable
 
     func testHotkeyConfigCodableRoundTrip() throws {
-        let config = HotkeyConfig(keyCode: 18, modifiers: 768)
+        let config = HotkeyConfig(keyCode: 18, modifiers: 768)!
 
         let data = try JSONEncoder().encode(config)
         let decoded = try JSONDecoder().decode(HotkeyConfig.self, from: data)
