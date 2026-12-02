@@ -191,6 +191,43 @@ enum AnnotationRenderer {
         context.strokePath()
     }
 
+    // MARK: - Text bubble
+
+    /// Fills a text bubble: the rounded rect plus the tail triangle whose base
+    /// overlaps the bubble by one point so the shared edge leaves no seam.
+    /// Shared by the committed renderer and the live inline editor, so the two
+    /// cannot drift apart.
+    static func drawTextBubble(
+        bubble: CGRect,
+        tail: [CGPoint],
+        color: NSColor,
+        cornerRadius: CGFloat,
+        in context: CGContext
+    ) {
+        let fill = color.usingColorSpace(.sRGB) ?? color
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setFillColor(fill.cgColor)
+
+        context.addPath(CGPath(
+            roundedRect: bubble,
+            cornerWidth: cornerRadius,
+            cornerHeight: cornerRadius,
+            transform: nil
+        ))
+        context.fillPath()
+
+        guard tail.count == 3 else { return }
+        let overlap = min(1, max(cornerRadius, 0))
+        context.beginPath()
+        context.move(to: CGPoint(x: tail[0].x, y: tail[0].y - overlap))
+        context.addLine(to: CGPoint(x: tail[1].x, y: tail[1].y - overlap))
+        context.addLine(to: tail[2])
+        context.closePath()
+        context.fillPath()
+    }
+
     /// Text draws as a filled bubble in the annotation colour with white
     /// glyphs on top. The annotation colour is the bubble fill, not the glyph
     /// colour; the bubble is centred on `points[0]` and the glyphs draw from
@@ -198,35 +235,13 @@ enum AnnotationRenderer {
     private static func drawText(_ annotation: Annotation, in context: CGContext) {
         guard !annotation.text.isEmpty else { return }
 
-        let bubble = annotation.textBubbleRect
-        let tail = annotation.textTailPoints
-        let radius = annotation.textBubbleCornerRadius
-
-        context.saveGState()
-        defer { context.restoreGState() }
-
-        let fill = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
-        context.setFillColor(fill.cgColor)
-
-        context.addPath(CGPath(
-            roundedRect: bubble,
-            cornerWidth: radius,
-            cornerHeight: radius,
-            transform: nil
-        ))
-        context.fillPath()
-
-        if tail.count == 3 {
-            // The tail's base overlaps the bubble by one point so the shared
-            // edge does not leave a hairline seam.
-            let overlap = min(1, radius)
-            context.beginPath()
-            context.move(to: CGPoint(x: tail[0].x, y: tail[0].y - overlap))
-            context.addLine(to: CGPoint(x: tail[1].x, y: tail[1].y - overlap))
-            context.addLine(to: tail[2])
-            context.closePath()
-            context.fillPath()
-        }
+        drawTextBubble(
+            bubble: annotation.textBubbleRect,
+            tail: annotation.textTailPoints,
+            color: annotation.color,
+            cornerRadius: annotation.textBubbleCornerRadius,
+            in: context
+        )
 
         drawTextImage(
             annotation.text,

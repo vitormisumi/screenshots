@@ -733,11 +733,12 @@ final class CanvasView: NSView {
         let fontSize = max(annotation.fontSize * scale, 9)
         let font = NSFont.systemFont(ofSize: fontSize)
         let padding = annotation.textBubblePadding(scaledBy: scale)
-        let cornerRadius = annotation.textBubbleCornerRadius * scale
-        let origin = annotation.points.first ?? .zero
+        let cornerRadius = annotation.textBubbleCornerRadius(scaledBy: scale)
+        let tail = annotation.textTailMetrics(scaledBy: scale)
+        let centre = annotation.points.first ?? .zero
         let point = CGPoint(
-            x: layout.origin.x + origin.x * scale,
-            y: layout.origin.y + origin.y * scale
+            x: layout.origin.x + centre.x * scale,
+            y: layout.origin.y + centre.y * scale
         )
         textOverlay.begin(
             at: point,
@@ -748,6 +749,8 @@ final class CanvasView: NSView {
             background: annotation.color,
             padding: padding,
             cornerRadius: cornerRadius,
+            tailHalfBase: tail.halfBase,
+            tailHeight: tail.height,
             onCommit: { [weak self] text in
                 self?.finishTextEditing(commit: text)
             },
@@ -768,12 +771,15 @@ final class CanvasView: NSView {
         }
         let scale = max(layout.scale, 0.0001)
         let font = NSFont.systemFont(ofSize: max(annotation.fontSize * scale, 9))
+        let tail = annotation.textTailMetrics(scaledBy: scale)
         textOverlay.update(
             font: font,
             textColor: .white,
             background: annotation.color,
             padding: annotation.textBubblePadding(scaledBy: scale),
-            cornerRadius: annotation.textBubbleCornerRadius * scale
+            cornerRadius: annotation.textBubbleCornerRadius(scaledBy: scale),
+            tailHalfBase: tail.halfBase,
+            tailHeight: tail.height
         )
     }
 

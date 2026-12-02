@@ -1715,7 +1715,7 @@ final class AnnotationTests: XCTestCase {
         }
     }
 
-    func testInlineTextFieldTracksTheBubbleStyleAndKeepsTheGlyphAnchor() throws {
+    func testInlineTextFieldTracksTheBubbleStyleAndStaysCentredOnTheBubbleCentre() throws {
         let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
         let overlay = TextEditingOverlay()
         let anchor = CGPoint(x: 320, y: 300)
@@ -1723,6 +1723,8 @@ final class AnnotationTests: XCTestCase {
         let smallFont = NSFont.systemFont(ofSize: 48)
         let largePadding = CGSize(width: 0.4 * 240, height: 0.25 * 240)
         let smallPadding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+        let largeTail = (halfBase: 0.22 * 240.0, height: 0.35 * 240.0)
+        let smallTail = (halfBase: 0.22 * 48.0, height: 0.35 * 48.0)
         let bubbleColor = NSColor(srgbRed: 0.2, green: 0.6, blue: 0.3, alpha: 1)
 
         overlay.begin(
@@ -1734,11 +1736,16 @@ final class AnnotationTests: XCTestCase {
             background: bubbleColor,
             padding: largePadding,
             cornerRadius: 0.35 * 240,
+            tailHalfBase: largeTail.halfBase,
+            tailHeight: largeTail.height,
             onCommit: { _ in },
             onCancel: {}
         )
 
-        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
+        let background = try XCTUnwrap(
+            host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView
+        )
         let largeFrame = TextEditingOverlay.fieldFrame(
             text: "Hello",
             font: largeFont,
@@ -1746,13 +1753,23 @@ final class AnnotationTests: XCTestCase {
         )
         XCTAssertEqual(field.frame.size, largeFrame.size)
         XCTAssertEqual(
-            field.frame.origin,
-            CGPoint(x: anchor.x - largePadding.width, y: anchor.y - largePadding.height),
+            field.frame.midX,
+            anchor.x,
+            accuracy: 0.0001,
+            "the frame grows outwards from the bubble centre"
+        )
+        XCTAssertEqual(
+            field.frame.midY,
+            anchor.y,
+            accuracy: 0.0001,
             "the frame grows outwards from the bubble centre"
         )
         XCTAssertEqual(field.textColor, .white)
-        XCTAssertTrue(field.wantsLayer, "the bubble is the field's layer background")
-        try assertBubbleLayer(field, color: bubbleColor, radius: 0.35 * 240)
+        XCTAssertFalse(field.drawsBackground, "the field itself is transparent")
+        XCTAssertNil(field.layer?.backgroundColor, "the field layer no longer paints the bubble")
+        try assertBubbleBackground(background, color: bubbleColor, radius: 0.35 * 240)
+        XCTAssertEqual(background.tailHalfBase, largeTail.halfBase, accuracy: 0.0001)
+        XCTAssertEqual(background.tailHeight, largeTail.height, accuracy: 0.0001)
 
         let cell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
         XCTAssertEqual(cell.textInsets.left, largePadding.width, accuracy: 0.0001)
@@ -1780,13 +1797,15 @@ final class AnnotationTests: XCTestCase {
         )
 
         // Shrinking recomputes the size and, because the bubble centre is
-        // fixed, moves the origin in by the padding delta.
+        // fixed, pulls the origin in by half the size delta on both axes.
         overlay.update(
             font: smallFont,
             textColor: .white,
             background: bubbleColor,
             padding: smallPadding,
-            cornerRadius: 0.35 * 48
+            cornerRadius: 0.35 * 48,
+            tailHalfBase: smallTail.halfBase,
+            tailHeight: smallTail.height
         )
         let smallFrame = TextEditingOverlay.fieldFrame(
             text: "Hello",
@@ -1794,14 +1813,16 @@ final class AnnotationTests: XCTestCase {
             padding: smallPadding
         )
         XCTAssertEqual(field.frame.size, smallFrame.size, "the frame shrinks back with the font")
-        XCTAssertEqual(
-            field.frame.origin,
-            CGPoint(x: anchor.x - smallPadding.width, y: anchor.y - smallPadding.height)
-        )
+        XCTAssertEqual(field.frame.midX, anchor.x, accuracy: 0.0001, "the centre is unchanged")
+        XCTAssertEqual(field.frame.midY, anchor.y, accuracy: 0.0001, "the centre is unchanged")
         XCTAssertGreaterThan(field.frame.minX, anchor.x - largePadding.width)
         XCTAssertGreaterThan(field.frame.minY, anchor.y - largePadding.height)
         XCTAssertEqual(field.font?.pointSize, 48)
-        try assertBubbleLayer(field, color: bubbleColor, radius: 0.35 * 48)
+        try assertBubbleBackground(background, color: bubbleColor, radius: 0.35 * 48)
+        XCTAssertEqual(background.tailHalfBase, smallTail.halfBase, accuracy: 0.0001)
+        XCTAssertEqual(background.tailHeight, smallTail.height, accuracy: 0.0001)
+        XCTAssertEqual(background.frame.origin.y, field.frame.origin.y, accuracy: 0.0001)
+        XCTAssertEqual(background.frame.height, field.frame.height + smallTail.height, accuracy: 0.0001)
         let updatedCell = try XCTUnwrap(field.cell as? TextEditingOverlay.InsetTextFieldCell)
         XCTAssertEqual(updatedCell.textInsets.left, smallPadding.width, accuracy: 0.0001)
         XCTAssertEqual(
@@ -1817,9 +1838,11 @@ final class AnnotationTests: XCTestCase {
             textColor: .white,
             background: newColor,
             padding: smallPadding,
-            cornerRadius: 0.35 * 48
+            cornerRadius: 0.35 * 48,
+            tailHalfBase: smallTail.halfBase,
+            tailHeight: smallTail.height
         )
-        try assertBubbleLayer(field, color: newColor, radius: 0.35 * 48)
+        try assertBubbleBackground(background, color: newColor, radius: 0.35 * 48)
         XCTAssertEqual(field.textColor, .white)
     }
 
@@ -1851,11 +1874,13 @@ final class AnnotationTests: XCTestCase {
             background: .green,
             padding: largePadding,
             cornerRadius: 0.35 * 240,
+            tailHalfBase: 0.22 * 240,
+            tailHeight: 0.35 * 240,
             onCommit: { _ in },
             onCancel: {}
         )
 
-        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
         let editor = try XCTUnwrap(
             field.currentEditor() as? NSTextView,
             "a window-backed field creates a field editor"
@@ -1866,7 +1891,9 @@ final class AnnotationTests: XCTestCase {
             textColor: .white,
             background: .green,
             padding: smallPadding,
-            cornerRadius: 0.35 * 48
+            cornerRadius: 0.35 * 48,
+            tailHalfBase: 0.22 * 48,
+            tailHeight: 0.35 * 48
         )
 
         // The editor must follow the shrunken field's text rect instead of
@@ -1880,7 +1907,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(editorInHost.size.height, expected.size.height, accuracy: 0.0001)
     }
 
-    func testInlineTextFieldGrowsWhileTypingAndShrinksWhenDeleting() throws {
+    func testInlineTextFieldGrowsSymmetricallyWhileTypingAndRestoresWhenDeleting() throws {
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 700, height: 700),
             styleMask: [.titled],
@@ -1896,36 +1923,49 @@ final class AnnotationTests: XCTestCase {
         let anchor = CGPoint(x: 160, y: 360)
         let font = NSFont.systemFont(ofSize: 48)
         let padding = CGSize(width: 0.4 * 48, height: 0.25 * 48)
+        let tailHeight = 0.35 * 48.0
 
         overlay.begin(
             at: anchor,
             in: host,
-            text: "Hi",
+            text: "",
             font: font,
             textColor: .white,
             background: .green,
             padding: padding,
             cornerRadius: 0.35 * 48,
+            tailHalfBase: 0.22 * 48,
+            tailHeight: tailHeight,
             onCommit: { _ in },
             onCancel: {}
         )
 
-        let field = try XCTUnwrap(host.subviews.first as? NSTextField)
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
+        let background = try XCTUnwrap(
+            host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView
+        )
         let editor = try XCTUnwrap(
             field.currentEditor() as? NSTextView,
             "a window-backed field creates a field editor"
         )
-        let initial = TextEditingOverlay.fieldFrame(text: "Hi", font: font, padding: padding)
-        XCTAssertEqual(field.frame.size, initial.size)
+        let initial = TextEditingOverlay.fieldFrame(text: "", font: font, padding: padding)
+        let initialFrame = CGRect(
+            x: anchor.x - initial.width / 2,
+            y: anchor.y - initial.height / 2,
+            width: initial.width,
+            height: initial.height
+        )
+        XCTAssertEqual(field.frame, initialFrame)
+        XCTAssertEqual(field.frame.midX, anchor.x, accuracy: 0.0001)
+        XCTAssertEqual(field.frame.midY, anchor.y, accuracy: 0.0001)
 
-        // Typing must resize the bubble immediately, not only on commit.
+        // Typing must resize the bubble immediately and grow it equally left
+        // and right around the fixed anchor, not only on commit.
         editor.insertText("Hello world", replacementRange: editor.selectedRange())
 
         let typed = field.stringValue
-        XCTAssertEqual(typed, "HiHello world", "the fresh keystrokes reach the field")
+        XCTAssertEqual(typed, "Hello world", "the fresh keystrokes reach the field")
         let typedFrame = TextEditingOverlay.fieldFrame(text: typed, font: font, padding: padding)
-        let extraWidth = ceil((typed as NSString).size(withAttributes: [.font: font]).width)
-            - ceil(("Hi" as NSString).size(withAttributes: [.font: font]).width)
 
         XCTAssertEqual(
             field.frame.width,
@@ -1933,22 +1973,34 @@ final class AnnotationTests: XCTestCase {
             accuracy: 0.5,
             "the bubble follows the typed text instead of staying at its initial size"
         )
-        XCTAssertEqual(
-            field.frame.width - initial.width,
-            extraWidth,
-            accuracy: 1.0,
-            "the bubble grows by the measured extra glyph width"
-        )
+        XCTAssertGreaterThan(field.frame.width, initial.width, "the bubble grows while typing")
         XCTAssertEqual(
             field.frame.height,
             initial.height,
             accuracy: 0.0001,
             "typing stays single-line"
         )
+        XCTAssertEqual(field.frame.midX, anchor.x, accuracy: 0.0001, "growth stays centred")
+        XCTAssertEqual(field.frame.midY, anchor.y, accuracy: 0.0001, "typing stays centred")
         XCTAssertEqual(
-            field.frame.origin,
-            CGPoint(x: anchor.x - padding.width, y: anchor.y - padding.height),
-            "growth pushes the bubble outwards from the fixed bubble centre"
+            anchor.x - field.frame.minX,
+            field.frame.maxX - anchor.x,
+            accuracy: 0.0001,
+            "the bubble grows equally left and right"
+        )
+        XCTAssertLessThan(
+            field.frame.origin.x,
+            initialFrame.origin.x,
+            "growth moves the left edge out"
+        )
+        XCTAssertEqual(
+            background.frame,
+            CGRect(
+                x: field.frame.minX,
+                y: field.frame.minY,
+                width: field.frame.width,
+                height: field.frame.height + tailHeight
+            )
         )
 
         // The live field editor must follow the grown text rect.
@@ -1960,16 +2012,349 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(editorInHost.size.width, expected.size.width, accuracy: 0.0001)
         XCTAssertEqual(editorInHost.size.height, expected.size.height, accuracy: 0.0001)
 
-        // Deleting back down to the original text shrinks the frame again.
+        // Deleting back to empty restores the frame captured at `begin`.
         editor.insertText(
             "",
-            replacementRange: NSRange(location: 2, length: (typed as NSString).length - 2)
+            replacementRange: NSRange(location: 0, length: (typed as NSString).length)
         )
-        XCTAssertEqual(field.stringValue, "Hi")
-        XCTAssertEqual(field.frame.size, initial.size, "the bubble shrinks back as text is deleted")
+        XCTAssertEqual(field.stringValue, "")
+        XCTAssertEqual(field.frame, initialFrame, "the bubble shrinks back as text is deleted")
+        XCTAssertEqual(background.frame.height, initialFrame.height + tailHeight, accuracy: 0.0001)
+    }
+
+    func testInlineTextFieldIsCentredOnTheBubbleAnchorAtEverySize() throws {
+        let anchor = CGPoint(x: 320, y: 260)
+
+        for fontSize in [48.0, 240.0] {
+            let host = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: 700))
+            let overlay = TextEditingOverlay()
+            let padding = CGSize(width: 0.4 * fontSize, height: 0.25 * fontSize)
+
+            overlay.begin(
+                at: anchor,
+                in: host,
+                text: "Hello",
+                font: NSFont.systemFont(ofSize: fontSize),
+                textColor: .white,
+                background: .systemGreen,
+                padding: padding,
+                cornerRadius: 0.35 * fontSize,
+                tailHalfBase: 0.22 * fontSize,
+                tailHeight: 0.35 * fontSize,
+                onCommit: { _ in },
+                onCancel: {}
+            )
+
+            let field = try XCTUnwrap(
+                host.subviews.first { $0 is NSTextField } as? NSTextField
+            )
+            XCTAssertEqual(
+                field.frame.midX,
+                anchor.x,
+                accuracy: 0.0001,
+                "the bubble is centred horizontally at \(fontSize) pt"
+            )
+            XCTAssertEqual(
+                field.frame.midY,
+                anchor.y,
+                accuracy: 0.0001,
+                "the bubble is centred vertically at \(fontSize) pt"
+            )
+            XCTAssertEqual(
+                field.frame.size,
+                TextEditingOverlay.fieldFrame(
+                    text: "Hello",
+                    font: NSFont.systemFont(ofSize: fontSize),
+                    padding: padding
+                ).size
+            )
+        }
+    }
+
+    func testLiveBubbleBackgroundSitsBehindTheFieldAndPassesClicksThrough() throws {
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        let overlay = TextEditingOverlay()
+        let anchor = CGPoint(x: 300, y: 280)
+        let fontSize = 48.0
+        let tailHeight = 0.35 * fontSize
+        let bubbleColor = NSColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1)
+
+        overlay.begin(
+            at: anchor,
+            in: host,
+            text: "Hi",
+            font: NSFont.systemFont(ofSize: fontSize),
+            textColor: .white,
+            background: bubbleColor,
+            padding: CGSize(width: 0.4 * fontSize, height: 0.25 * fontSize),
+            cornerRadius: 0.35 * fontSize,
+            tailHalfBase: 0.22 * fontSize,
+            tailHeight: tailHeight,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
+        let background = try XCTUnwrap(
+            host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView,
+            "the live bubble owns a background view drawn behind the field"
+        )
+        let fieldIndex = try XCTUnwrap(host.subviews.firstIndex(of: field))
+        let backgroundIndex = try XCTUnwrap(host.subviews.firstIndex(of: background))
+        XCTAssertEqual(backgroundIndex + 1, fieldIndex, "the background sits directly behind the field")
+        XCTAssertTrue(background.isFlipped, "the background draws in the canvas's y-down space")
         XCTAssertEqual(
-            field.frame.origin,
-            CGPoint(x: anchor.x - padding.width, y: anchor.y - padding.height)
+            background.frame,
+            CGRect(
+                x: field.frame.minX,
+                y: field.frame.minY,
+                width: field.frame.width,
+                height: field.frame.height + tailHeight
+            ),
+            "the background adds the tail below the field"
+        )
+        XCTAssertEqual(background.tailHeight, tailHeight, accuracy: 0.0001)
+        XCTAssertNil(
+            background.hitTest(CGPoint(x: background.frame.midX, y: background.frame.midY)),
+            "the background lets bubble clicks reach the canvas"
+        )
+        XCTAssertNil(
+            background.hitTest(CGPoint(x: background.frame.midX, y: background.frame.maxY - 1)),
+            "a click in the tail still commits through the canvas"
+        )
+    }
+
+    func testLiveBubbleBackgroundDrawsTheBubbleOnTopAndTheTailBelow() throws {
+        let background = BubbleBackgroundView(frame: CGRect(x: 0, y: 0, width: 100, height: 60))
+        background.fillColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        background.cornerRadius = 10
+        background.tailHalfBase = 12
+        background.tailHeight = 20
+
+        let rep = try XCTUnwrap(
+            background.bitmapImageRepForCachingDisplay(in: background.bounds)
+        )
+        background.cacheDisplay(in: background.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / background.bounds.width
+
+        func sample(_ point: CGPoint) throws -> Pixel {
+            let colour = try XCTUnwrap(
+                rep.colorAt(x: Int((point.x * scale).rounded()), y: Int((point.y * scale).rounded()))
+            )
+            let srgb = try XCTUnwrap(colour.usingColorSpace(.sRGB))
+            return Pixel(
+                r: Int((srgb.redComponent * 255).rounded()),
+                g: Int((srgb.greenComponent * 255).rounded()),
+                b: Int((srgb.blueComponent * 255).rounded()),
+                a: Int((srgb.alphaComponent * 255).rounded())
+            )
+        }
+
+        // Frame height 60 = 40 pt bubble + 20 pt tail. The view is flipped, so
+        // the bubble fills the top part and the tail hangs below it.
+        let bubble = try sample(CGPoint(x: 50, y: 35))
+        XCTAssertEqual(bubble.a, 255, "the top part is the filled bubble")
+        XCTAssertGreaterThan(bubble.r, 200)
+        XCTAssertLessThan(bubble.g, 100)
+
+        let tail = try sample(CGPoint(x: 50, y: 50))
+        XCTAssertEqual(tail.a, 255, "the tail is drawn below the bubble")
+        XCTAssertGreaterThan(tail.r, 200)
+
+        let besideTail = try sample(CGPoint(x: 10, y: 50))
+        XCTAssertEqual(besideTail.a, 0, "nothing is drawn beside the tail")
+    }
+
+    func testSharedTextBubbleDrawingPaintsTheBubbleAndTailOnly() throws {
+        let annotation = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 80, y: 70)],
+            color: annotationRed,
+            fontSize: 48,
+            text: "Hi"
+        )
+        let size = CGSize(width: 200, height: 200)
+        let helperLayer = try renderTextBubbleHelper(annotation, size: size)
+        let committedLayer = try renderAnnotationLayer(
+            [annotation],
+            size: size,
+            image: try makeState().image
+        )
+
+        let bubble = annotation.textBubbleRect
+        let tail = annotation.textTailPoints
+        let bubbleSample = CGPoint(x: bubble.minX + 5, y: bubble.midY)
+        let tailSample = CGPoint(
+            x: bubble.midX,
+            y: bubble.maxY + (tail[2].y - bubble.maxY) / 2
+        )
+
+        // The committed renderer fills the bubble and tail through the same
+        // helper, so both layers agree wherever the glyphs are not on top.
+        for (name, layer) in [("helper", helperLayer), ("committed", committedLayer)] {
+            XCTAssertTrue(
+                isRed(pixel(layer, x: Int(bubbleSample.x), y: Int(bubbleSample.y))),
+                "\(name) draws the bubble fill"
+            )
+            XCTAssertTrue(
+                isRed(pixel(layer, x: Int(tailSample.x), y: Int(tailSample.y))),
+                "\(name) draws the tail fill"
+            )
+        }
+
+        let outside = pixel(
+            helperLayer,
+            x: Int(bubble.minX) - 5,
+            y: Int(bubble.midY)
+        )
+        XCTAssertEqual(outside.a, 0, "the helper leaves everything outside the shape transparent")
+    }
+
+    func testLiveBubbleReTintAndRemovalOnCommitAndCancel() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 700, height: 700))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let overlay = TextEditingOverlay()
+        let anchor = CGPoint(x: 260, y: 240)
+        let fontSize = 48.0
+        let padding = CGSize(width: 0.4 * fontSize, height: 0.25 * fontSize)
+        var committed: String?
+
+        func begin() {
+            overlay.begin(
+                at: anchor,
+                in: host,
+                text: "Hi",
+                font: NSFont.systemFont(ofSize: fontSize),
+                textColor: .white,
+                background: .green,
+                padding: padding,
+                cornerRadius: 0.35 * fontSize,
+                tailHalfBase: 0.22 * fontSize,
+                tailHeight: 0.35 * fontSize,
+                onCommit: { committed = $0 },
+                onCancel: { committed = nil }
+            )
+        }
+
+        func views() -> (field: NSTextField?, background: BubbleBackgroundView?) {
+            (
+                host.subviews.first { $0 is NSTextField } as? NSTextField,
+                host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView
+            )
+        }
+
+        begin()
+        var (field, background) = views()
+        let fieldView = try XCTUnwrap(field)
+        let backgroundView = try XCTUnwrap(background)
+
+        // A live colour change re-tints only the background; the glyphs stay white.
+        let newColor = NSColor(srgbRed: 0.95, green: 0.3, blue: 0.1, alpha: 1)
+        overlay.update(
+            font: NSFont.systemFont(ofSize: fontSize),
+            textColor: .white,
+            background: newColor,
+            padding: padding,
+            cornerRadius: 0.35 * fontSize,
+            tailHalfBase: 0.22 * fontSize,
+            tailHeight: 0.35 * fontSize
+        )
+        try assertBubbleBackground(backgroundView, color: newColor, radius: 0.35 * fontSize)
+        XCTAssertEqual(fieldView.textColor, .white)
+
+        // Cancelling removes both views.
+        _ = overlay.control(
+            fieldView,
+            textView: try XCTUnwrap(fieldView.currentEditor() as? NSTextView),
+            doCommandBy: #selector(NSResponder.cancelOperation(_:))
+        )
+        (field, background) = views()
+        XCTAssertNil(field, "cancel removes the field")
+        XCTAssertNil(background, "cancel removes the bubble background")
+        XCTAssertFalse(overlay.isEditing)
+
+        // Committing removes both views too.
+        begin()
+        (field, background) = views()
+        let commitField = try XCTUnwrap(field)
+        XCTAssertNotNil(background)
+        XCTAssertTrue(
+            overlay.control(
+                commitField,
+                textView: try XCTUnwrap(commitField.currentEditor() as? NSTextView),
+                doCommandBy: #selector(NSResponder.insertNewline(_:))
+            )
+        )
+        (field, background) = views()
+        XCTAssertNil(field, "commit removes the field")
+        XCTAssertNil(background, "commit removes the bubble background")
+        XCTAssertEqual(committed, "Hi")
+        XCTAssertFalse(overlay.isEditing)
+    }
+
+    func testCommittedBubbleMatchesTheLiveFieldFrameInImageSpace() throws {
+        let annotation = Annotation(
+            kind: .text,
+            points: [CGPoint(x: 120, y: 90)],
+            color: .systemRed,
+            fontSize: 48,
+            text: "Hello"
+        )
+        let scale: CGFloat = 1
+        let layoutOrigin = CGPoint(x: 37.5, y: 21)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 500, height: 400))
+        let overlay = TextEditingOverlay()
+        let anchor = CGPoint(
+            x: layoutOrigin.x + annotation.points[0].x * scale,
+            y: layoutOrigin.y + annotation.points[0].y * scale
+        )
+        let tail = annotation.textTailMetrics(scaledBy: scale)
+
+        overlay.begin(
+            at: anchor,
+            in: host,
+            text: annotation.text,
+            font: annotation.textFont,
+            textColor: .white,
+            background: annotation.color,
+            padding: annotation.textBubblePadding(scaledBy: scale),
+            cornerRadius: annotation.textBubbleCornerRadius(scaledBy: scale),
+            tailHalfBase: tail.halfBase,
+            tailHeight: tail.height,
+            onCommit: { _ in },
+            onCancel: {}
+        )
+
+        let field = try XCTUnwrap(host.subviews.first { $0 is NSTextField } as? NSTextField)
+        let background = try XCTUnwrap(
+            host.subviews.first { $0 is BubbleBackgroundView } as? BubbleBackgroundView
+        )
+        let live = CGRect(
+            x: (field.frame.minX - layoutOrigin.x) / scale,
+            y: (field.frame.minY - layoutOrigin.y) / scale,
+            width: field.frame.width / scale,
+            height: field.frame.height / scale
+        )
+        let committed = annotation.textBubbleRect
+
+        XCTAssertEqual(live.midX, committed.midX, accuracy: 0.5, "the centres agree")
+        XCTAssertEqual(live.midY, committed.midY, accuracy: 0.5, "the centres agree")
+        XCTAssertEqual(live.width, committed.width, accuracy: 1, "the widths agree within rounding")
+        XCTAssertEqual(live.height, committed.height, accuracy: 1, "the heights agree within rounding")
+        XCTAssertEqual(
+            background.frame.height - field.frame.height,
+            annotation.textTailMetrics(scaledBy: scale).height,
+            accuracy: 0.0001,
+            "the live tail matches the committed tail height"
         )
     }
 
@@ -2581,7 +2966,7 @@ final class AnnotationTests: XCTestCase {
             var minX = Int.max
             var maxX = Int.min
             // Clamp the scan to the layer: a bubble that overhangs the edge
-            // would otherwise read the previous row through `pixel`.
+            // would otherwise read outside its row through `pixel`.
             let xRange = max(0, Int(bubble.minX))..<min(image.width, Int(bubble.maxX))
             let yRange = max(0, Int(bubble.minY))..<min(image.height, Int(bubble.maxY))
             guard xRange.lowerBound < xRange.upperBound,
@@ -2974,22 +3359,15 @@ final class AnnotationTests: XCTestCase {
         pixel(rgbaBytes(of: image), width: image.width, x: x, y: y)
     }
 
-    private func assertBubbleLayer(
-        _ field: NSTextField,
+    private func assertBubbleBackground(
+        _ background: BubbleBackgroundView,
         color: NSColor,
         radius: CGFloat,
         file: StaticString = #filePath,
         line: UInt = #line
     ) throws {
-        let layer = try XCTUnwrap(field.layer, "the field has a bubble layer", file: file, line: line)
-        let background = try XCTUnwrap(
-            layer.backgroundColor,
-            "the bubble layer has a fill",
-            file: file,
-            line: line
-        )
         let actual = try XCTUnwrap(
-            NSColor(cgColor: background)?.usingColorSpace(.sRGB),
+            background.fillColor.usingColorSpace(.sRGB),
             file: file,
             line: line
         )
@@ -2998,7 +3376,38 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.01, file: file, line: line)
         XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.01, file: file, line: line)
         XCTAssertEqual(actual.alphaComponent, expected.alphaComponent, accuracy: 0.01, file: file, line: line)
-        XCTAssertEqual(layer.cornerRadius, radius, accuracy: 0.0001, file: file, line: line)
+        XCTAssertEqual(background.cornerRadius, radius, accuracy: 0.0001, file: file, line: line)
+    }
+
+    /// Draws only the shared bubble/tail helper on a transparent layer, the
+    /// same way the renderer and the live background call it.
+    private func renderTextBubbleHelper(
+        _ annotation: Annotation,
+        size: CGSize
+    ) throws -> CGImage {
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: Int(size.width),
+            height: Int(size.height),
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(origin: .zero, size: size))
+        context.saveGState()
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        AnnotationRenderer.drawTextBubble(
+            bubble: annotation.textBubbleRect,
+            tail: annotation.textTailPoints,
+            color: annotation.color,
+            cornerRadius: annotation.textBubbleCornerRadius,
+            in: context
+        )
+        context.restoreGState()
+        return try XCTUnwrap(context.makeImage())
     }
 
     private func isRed(_ pixel: Pixel) -> Bool {
