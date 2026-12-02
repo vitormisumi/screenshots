@@ -24,6 +24,7 @@
 		4F841F21FA501B71307526C3 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 628C2119C4ED7F0154389F01 /* main.swift */; };
 		53B6A216ED347A05DA49F25E /* CaptureCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566D1DB094F865922832A278 /* CaptureCoordinator.swift */; };
 		68DF93AFDA6205877BB1E7AC /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BC03D43D4430B7B842D888A /* Permissions.swift */; };
+		6B8A7B73A82D094BAB6E0DF5 /* CaptureActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7ACDB321E2BCAAE38EFD8F /* CaptureActionTests.swift */; };
 		7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3919FD5144392BAAE13B9121 /* ImageIOTests.swift */; };
 		8A31D7569BE06A027CE98AFA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7F0FC1472C2D00B2ABD94295 /* Assets.xcassets */; };
 		8F282BB1EC19807AE9740261 /* EditorExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51EAAF50757D81EE636FD09 /* EditorExportTests.swift */; };
@@ -79,6 +80,7 @@
 		8BC03D43D4430B7B842D888A /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		90B5FB5027BE5264B9056E65 /* FilenameTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameTemplateTests.swift; sourceTree = "<group>"; };
 		9A5ECA468F765B05DE4A31E4 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
+		AA7ACDB321E2BCAAE38EFD8F /* CaptureActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureActionTests.swift; sourceTree = "<group>"; };
 		AFB7605B3A6DE03D721E3D52 /* HUDPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDPanel.swift; sourceTree = "<group>"; };
 		C2FC9288874BBBA9ED5DCBCC /* Annotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Annotation.swift; sourceTree = "<group>"; };
 		CBFCDFBD217736453CFCBECC /* ScreenshotFileWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotFileWriter.swift; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 			isa = PBXGroup;
 			children = (
 				31A4365133E1AD75716E4095 /* AnnotationTests.swift */,
+				AA7ACDB321E2BCAAE38EFD8F /* CaptureActionTests.swift */,
 				E51EAAF50757D81EE636FD09 /* EditorExportTests.swift */,
 				90B5FB5027BE5264B9056E65 /* FilenameTemplateTests.swift */,
 				3919FD5144392BAAE13B9121 /* ImageIOTests.swift */,
@@ -299,6 +302,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CEE32D0C63DBBD9583DC16BE /* AnnotationTests.swift in Sources */,
+				6B8A7B73A82D094BAB6E0DF5 /* CaptureActionTests.swift in Sources */,
 				8F282BB1EC19807AE9740261 /* EditorExportTests.swift in Sources */,
 				0E6AB1AAC84F4DC8F2D69D5B /* FilenameTemplateTests.swift in Sources */,
 				7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */,

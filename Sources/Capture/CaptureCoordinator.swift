@@ -2,23 +2,31 @@ import AppKit
 import ScreenCaptureKit
 
 /// Owns the capture flows: target display, overlays, capture, window
-/// composition and opening the editor.
+/// composition and the configured after-capture action.
 @MainActor
 final class CaptureCoordinator {
     private let settings: SettingsStore
     private let captureService: ScreenCaptureService
-    /// Reports editor copy/save results.
-    private let hud: HUDPanel
+    /// Reports after-capture and editor copy/save results.
+    private let showHUD: (String) -> Void
+    /// Receives the image when the after-capture action is copy.
+    private let pasteboard: NSPasteboard
 
     private(set) var isCapturing = false
     private var areaSelection: AreaSelectionController?
     private var windowSelection: WindowSelectionController?
-    private var editors: [EditorWindowController] = []
+    private(set) var editors: [EditorWindowController] = []
 
-    init(settings: SettingsStore, captureService: ScreenCaptureService, hud: HUDPanel) {
+    init(
+        settings: SettingsStore,
+        captureService: ScreenCaptureService,
+        showHUD: @escaping (String) -> Void,
+        pasteboard: NSPasteboard = .general
+    ) {
         self.settings = settings
         self.captureService = captureService
-        self.hud = hud
+        self.showHUD = showHUD
+        self.pasteboard = pasteboard
     }
 
     // MARK: - Flows
@@ -26,7 +34,7 @@ final class CaptureCoordinator {
     func beginScreen() {
         begin {
             let frame = try await self.captureService.captureScreen()
-            self.presentEditor(for: frame.image, kind: .screen)
+            self.finishCapture(frame.image, kind: .screen)
         }
     }
 
@@ -48,7 +56,7 @@ final class CaptureCoordinator {
             await self.waitForDisplay()
 
             let image = try await self.captureService.capture(area: area, in: display)
-            self.presentEditor(for: image, kind: .area)
+            self.finishCapture(image, kind: .area)
         }
     }
 
@@ -78,7 +86,7 @@ final class CaptureCoordinator {
                 scale: captured.scale,
                 cornerRadius: window.windowLayer == 0 ? 12 : 0
             )
-            self.presentEditor(for: composed, kind: .window)
+            self.finishCapture(composed, kind: .window)
         }
     }
 
@@ -122,6 +130,33 @@ final class CaptureCoordinator {
         }
     }
 
+    /// Routes a finished capture through the configured after-capture action
+    /// (spec §6). History is deliberately not involved yet.
+    func finishCapture(_ image: CGImage, kind: CaptureKind) {
+        switch settings.afterCaptureAction {
+        case .edit:
+            presentEditor(for: image, kind: kind)
+        case .copy:
+            if PasteboardWriter.copy(image, to: pasteboard) {
+                showHUD("Copied")
+            } else {
+                showHUD("Copy failed")
+            }
+        case .save:
+            do {
+                let url = try ScreenshotFileWriter.save(
+                    image,
+                    in: settings.saveDirectory,
+                    template: settings.filenameTemplate,
+                    kind: kind
+                )
+                showHUD("Saved to \(url.lastPathComponent)")
+            } catch {
+                showHUD("Save failed")
+            }
+        }
+    }
+
     /// Opens an editor window for a finished capture and keeps it alive until
     /// it closes.
     private func presentEditor(for image: CGImage, kind: CaptureKind) {
@@ -129,7 +164,7 @@ final class CaptureCoordinator {
             image: image,
             kind: kind,
             settings: settings,
-            onHUD: hud.show
+            onHUD: showHUD
         )
         editor.onClose = { [weak self] editor in
             self?.editors.removeAll { $0 === editor }

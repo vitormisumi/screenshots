@@ -11,10 +11,11 @@ final class AppEnvironment {
 
     init(settings: SettingsStore) {
         self.settings = settings
+        let hud = HUDPanel()
         self.captureCoordinator = CaptureCoordinator(
             settings: settings,
             captureService: ScreenCaptureService(),
-            hud: HUDPanel()
+            showHUD: { hud.show($0) }
         )
     }
 
