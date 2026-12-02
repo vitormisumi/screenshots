@@ -785,12 +785,14 @@ final class AnnotationTests: XCTestCase {
         // Tolerance applies to the bubble edge and to the tail edges.
         XCTAssertTrue(text.hitTest(CGPoint(x: bubble.maxX + 3, y: centre.y), tolerance: 4))
         XCTAssertFalse(text.hitTest(CGPoint(x: bubble.maxX + 3, y: centre.y), tolerance: 1))
+        // The sample sits 10 pt below the bubble, beyond the expanded bubble at
+        // this tolerance, so only the tail's sloping edge (distance ≈ 6.5) hits.
         XCTAssertTrue(
-            text.hitTest(CGPoint(x: centre.x + 20, y: tailBaseY + 10), tolerance: 20),
+            text.hitTest(CGPoint(x: centre.x + 12, y: tailBaseY + 10), tolerance: 7),
             "tolerance reaches the tail's sloping edge"
         )
         XCTAssertFalse(
-            text.hitTest(CGPoint(x: centre.x + 20, y: tailBaseY + 10), tolerance: 8)
+            text.hitTest(CGPoint(x: centre.x + 12, y: tailBaseY + 10), tolerance: 6)
         )
 
         // Empty text still has a bubble frame for the inline editor, but no hit.
@@ -1746,7 +1748,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(
             field.frame.origin,
             CGPoint(x: anchor.x - largePadding.width, y: anchor.y - largePadding.height),
-            "the frame grows outwards from the glyph anchor"
+            "the frame grows outwards from the bubble centre"
         )
         XCTAssertEqual(field.textColor, .white)
         XCTAssertTrue(field.wantsLayer, "the bubble is the field's layer background")
@@ -1777,7 +1779,7 @@ final class AnnotationTests: XCTestCase {
             accuracy: 0.0001
         )
 
-        // Shrinking recomputes the size and, because the glyph anchor is
+        // Shrinking recomputes the size and, because the bubble centre is
         // fixed, moves the origin in by the padding delta.
         overlay.update(
             font: smallFont,
@@ -1946,7 +1948,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(
             field.frame.origin,
             CGPoint(x: anchor.x - padding.width, y: anchor.y - padding.height),
-            "growth pushes the bubble outwards from the fixed glyph anchor"
+            "growth pushes the bubble outwards from the fixed bubble centre"
         )
 
         // The live field editor must follow the grown text rect.
@@ -2532,9 +2534,9 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testTextGlyphsStayCentredOnTheAnchorAsTheStringWidthChanges() throws {
-        let centre = CGPoint(x: 120, y: 100)
-        let size = CGSize(width: 320, height: 220)
-        let state = try makeState(width: 320, height: 220)
+        let centre = CGPoint(x: 210, y: 100)
+        let size = CGSize(width: 420, height: 220)
+        let state = try makeState(width: 420, height: 220)
 
         func render(_ string: String) throws -> (layer: CGImage, annotation: Annotation) {
             let text = Annotation(
@@ -2549,6 +2551,15 @@ final class AnnotationTests: XCTestCase {
 
         let hi = try render("Hi")
         let hello = try render("Hello world")
+
+        // The full bubble and tail must fit on the layer, or the ink scan
+        // below cannot measure their true extent.
+        for annotation in [hi.annotation, hello.annotation] {
+            XCTAssertGreaterThanOrEqual(annotation.bounds.minX, 0)
+            XCTAssertLessThanOrEqual(annotation.bounds.maxX, size.width)
+            XCTAssertGreaterThanOrEqual(annotation.bounds.minY, 0)
+            XCTAssertLessThanOrEqual(annotation.bounds.maxY, size.height)
+        }
 
         // Both bubbles keep their midX on the click point, and the wider one
         // grows symmetrically outwards.
@@ -2569,8 +2580,16 @@ final class AnnotationTests: XCTestCase {
             let bytes = rgbaBytes(of: image)
             var minX = Int.max
             var maxX = Int.min
-            for x in Int(bubble.minX)..<Int(bubble.maxX) {
-                for y in Int(bubble.minY)..<Int(bubble.maxY) {
+            // Clamp the scan to the layer: a bubble that overhangs the edge
+            // would otherwise read the previous row through `pixel`.
+            let xRange = max(0, Int(bubble.minX))..<min(image.width, Int(bubble.maxX))
+            let yRange = max(0, Int(bubble.minY))..<min(image.height, Int(bubble.maxY))
+            guard xRange.lowerBound < xRange.upperBound,
+                  yRange.lowerBound < yRange.upperBound else {
+                return (minX, maxX)
+            }
+            for x in xRange {
+                for y in yRange {
                     let sample = pixel(bytes, width: image.width, x: x, y: y)
                     guard sample.r > 240, sample.g > 240, sample.b > 240, sample.a == 255 else {
                         continue

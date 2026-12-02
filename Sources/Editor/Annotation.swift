@@ -313,6 +313,8 @@ struct Annotation: Identifiable, Equatable {
         return CGSize(width: ceil(measured.width), height: max(ceil(measured.height), lineHeight))
     }
 
+    /// The measured glyph box, not the annotation bounds: `textBubbleBounds`
+    /// adds the bubble padding and the tail.
     var textBounds: CGRect {
         CGRect(origin: textGlyphOrigin, size: textGlyphSize)
     }
