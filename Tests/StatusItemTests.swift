@@ -60,11 +60,35 @@ final class StatusItemTests: XCTestCase {
         XCTAssertEqual(calls, 1, "the main-queue hop fires the callback once")
     }
 
-    func testSettingsItemStaysDisabled() throws {
+    // MARK: - Settings item
+
+    func testSettingsItemIsEnabledAndKeyedToCommandCommaWithAnAction() throws {
         let controller = makeController()
         let item = try XCTUnwrap(menuItem(titled: "Settings…", in: controller.menu))
 
-        XCTAssertFalse(item.isEnabled, "Settings… is enabled by Task 9")
+        XCTAssertTrue(item.isEnabled, "Settings… opens the settings window")
+        XCTAssertEqual(item.keyEquivalent, ",")
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.command], "⌘, opens settings")
+        XCTAssertNotNil(item.action, "Settings… has an action")
+        XCTAssertTrue(item.target === controller, "the controller handles its own action")
+    }
+
+    func testPerformingTheSettingsItemInvokesOnShowSettingsExactlyOnce() throws {
+        let controller = makeController()
+        let shown = expectation(description: "onShowSettings")
+        shown.assertForOverFulfill = true
+        var calls = 0
+        controller.onShowSettings = {
+            calls += 1
+            shown.fulfill()
+        }
+        let item = try XCTUnwrap(menuItem(titled: "Settings…", in: controller.menu))
+        let action = try XCTUnwrap(item.action)
+
+        _ = (item.target as? NSObject)?.perform(action)
+
+        wait(for: [shown], timeout: 2)
+        XCTAssertEqual(calls, 1, "the main-queue hop fires the callback once")
     }
 
     // MARK: - Capture items

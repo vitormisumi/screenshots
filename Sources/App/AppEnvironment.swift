@@ -7,14 +7,17 @@ final class AppEnvironment {
     let settings: SettingsStore
     let history: HistoryStore
     let tracker: PreviousAppTracker
+    let loginItem: LoginItemController
 
     private let captureCoordinator: CaptureCoordinator
     private(set) var statusItemController: StatusItemController?
     private(set) var historyWindow: HistoryWindowController?
     private(set) var hotkeyManager: HotkeyManager?
+    private(set) var settingsWindow: SettingsWindowController?
 
     init(settings: SettingsStore) {
         self.settings = settings
+        self.loginItem = LoginItemController(settings: settings)
         let hud = HUDPanel()
         let history = HistoryStore(directory: Self.defaultHistoryDirectory())
         self.history = history
@@ -52,6 +55,14 @@ final class AppEnvironment {
             dependencies: HistoryWindowController.liveDependencies(tracker: tracker)
         )
         tracker.start()
+        self.hotkeyManager = HotkeyManager(settings: settings) { [weak self] kind in
+            guard let self else { return }
+            switch kind {
+            case .screen: self.captureCoordinator.beginScreen()
+            case .area: self.captureCoordinator.beginArea()
+            case .window: self.captureCoordinator.beginWindow()
+            }
+        }
     }
 
     /// `true` while the unit-test bundle hosts this app. The test host runs the
@@ -72,17 +83,21 @@ final class AppEnvironment {
         return applicationSupport.appendingPathComponent("Screenshots/History", isDirectory: true)
     }
 
-    func start() {
-        if hotkeyManager == nil {
-            hotkeyManager = HotkeyManager(settings: settings) { [weak self] kind in
-                guard let self else { return }
-                switch kind {
-                case .screen: self.captureCoordinator.beginScreen()
-                case .area: self.captureCoordinator.beginArea()
-                case .window: self.captureCoordinator.beginWindow()
-                }
-            }
+    /// Opens the single settings window, creating it on first use. The window
+    /// outlives closes, so showing it again brings back the same instance with
+    /// its saved frame.
+    func showSettings() {
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(
+                settings: settings,
+                loginItem: loginItem,
+                hotkeyManager: hotkeyManager
+            )
         }
+        settingsWindow?.show()
+    }
+
+    func start() {
         // The test host would otherwise claim ⇧⌘1/2/3 on every test run.
         if !Self.isRunningTests {
             hotkeyManager?.register()
@@ -100,6 +115,9 @@ final class AppEnvironment {
         }
         statusItemController.onShowHistory = { [weak self] in
             self?.historyWindow?.show()
+        }
+        statusItemController.onShowSettings = { [weak self] in
+            self?.showSettings()
         }
         statusItemController.refresh()
         self.statusItemController = statusItemController

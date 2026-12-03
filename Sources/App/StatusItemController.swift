@@ -13,6 +13,8 @@ final class StatusItemController: NSObject {
     var onCaptureWindow: (() -> Void)?
     /// Called when History… is chosen, once the menu has closed.
     var onShowHistory: (() -> Void)?
+    /// Called when Settings… is chosen, once the menu has closed.
+    var onShowSettings: (() -> Void)?
 
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
@@ -95,9 +97,14 @@ final class StatusItemController: NSObject {
         history.isEnabled = true
         menu.addItem(history)
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ",")
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(showSettingsFromMenu),
+            keyEquivalent: ","
+        )
         settingsItem.keyEquivalentModifierMask = [.command]
-        settingsItem.isEnabled = false
+        settingsItem.target = self
+        settingsItem.isEnabled = true
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
@@ -183,6 +190,15 @@ final class StatusItemController: NSObject {
         statusItem.menu?.cancelTracking()
         DispatchQueue.main.async { [weak self] in
             self?.onShowHistory?()
+        }
+    }
+
+    /// Shows the settings window after the menu has closed, so the window gets
+    /// key focus instead of the still-tracking menu.
+    @objc private func showSettingsFromMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.async { [weak self] in
+            self?.onShowSettings?()
         }
     }
 
