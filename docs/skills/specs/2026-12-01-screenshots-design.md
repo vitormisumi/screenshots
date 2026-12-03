@@ -135,7 +135,9 @@ the visible frame. Layout:
 - Control bar across the top (`.ultraThinMaterial`, 13 icon buttons), then a
   divider, the colour well and width slider, then another divider and the
   selected annotation/tool control (text size, counter size, blur radius,
-  zoom/magnifier factor, spotlight shape).
+  zoom/magnifier factor, spotlight shape). The trailing option group keeps its
+  width reserved when the active tool has no option control, and its divider is
+  shown only alongside the control.
 - Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
   button — closing the window discards annotations and keeps the original in
   history.
@@ -176,7 +178,8 @@ Interaction rules:
   re-opens inline editing.
 - Blur/erase/spotlight/zoom are rectangular (zoom/magnifier drawn as an inscribed
   circle).
-- The option bar follows the selection: selecting text/counter/blur/zoom/magnifier/
+- The option group at the trailing end of the control bar follows the selection:
+  selecting text/counter/blur/zoom/magnifier/
   spotlight shows that kind's size/radius/factor/shape control and syncs it to the
   annotation; changing it updates the annotation. Colour and width remain global
   user choices and never sync from a selection.

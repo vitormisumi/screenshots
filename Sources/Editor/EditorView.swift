@@ -88,7 +88,7 @@ struct EditorView: View {
                     } label: {
                         Image(systemName: tool.symbolName)
                             .font(.system(size: 13, weight: .medium))
-                            .frame(width: 26, height: 24)
+                            .frame(width: 24, height: 24)
                             .background(
                                 RoundedRectangle(cornerRadius: 6)
                                     .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
@@ -123,7 +123,7 @@ struct EditorView: View {
                     toolOptions
                 }
             }
-            .frame(minWidth: 0, idealWidth: 150, maxWidth: 150, alignment: .leading)
+            .frame(minWidth: 135, idealWidth: 150, maxWidth: 150, alignment: .leading)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
