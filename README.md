@@ -52,6 +52,9 @@ launch while another instance of the app is running.
 | ⌘Y | History |
 | ⌘, | Settings |
 
+⇧⌘1–3 are global hotkeys and fire from any app. ⌘Y and ⌘, are application menu
+shortcuts: they act when Screenshots is the frontmost app.
+
 macOS also uses ⇧⌘3 for its own screenshots, so **Capture Window may not
 receive it** while the system shortcut is enabled. The app shows a one-time
 notice at first launch; rebind Capture Window in **Settings › Shortcuts**, or

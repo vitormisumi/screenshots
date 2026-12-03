@@ -21,6 +21,7 @@
 		2E6D94D6355E1EEAE42B6EA8 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 658DBCC057BBD66F4F4324D5 /* EditorView.swift */; };
 		301C7C709491C63A42482FDF /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D825952FB7F9502BB1A74E /* ScreenGeometry.swift */; };
 		3238C07DC5E172C77E23AE15 /* HotkeyRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 410F2C23E237600E59950DF1 /* HotkeyRecorderView.swift */; };
+		3568E9709BC3AC6FC2ABB065 /* MainMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67A23DC81BF49FB58F5C7FD6 /* MainMenuTests.swift */; };
 		38178541BD6D0E6FB47B0A8C /* HistoryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C142A05A22EDD88329B8EA7 /* HistoryEntry.swift */; };
 		3B28EDC98B22CFBEA17E03D6 /* HistoryIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F83E605794EBCE998A6EF763 /* HistoryIntegrationTests.swift */; };
 		4087778B8F5B4A7B3B858BB3 /* ScreenshotFileWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBFCDFBD217736453CFCBECC /* ScreenshotFileWriter.swift */; };
@@ -42,6 +43,7 @@
 		6E200036C2BDF4BFA12D641C /* LoginItemController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19B2DD78421778FB50FB1F53 /* LoginItemController.swift */; };
 		7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3919FD5144392BAAE13B9121 /* ImageIOTests.swift */; };
 		831830D75859B11460EDF1C8 /* LoginItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4284A9B48200EBADE85BF6 /* LoginItemTests.swift */; };
+		835FAD7788D369A1127DC38F /* MainMenuController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E93F7DC874BF8E156B1BF74 /* MainMenuController.swift */; };
 		8A31D7569BE06A027CE98AFA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7F0FC1472C2D00B2ABD94295 /* Assets.xcassets */; };
 		8D538AB9006E670410A929E9 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A919F0F63990E5B982382FAE /* SettingsWindowController.swift */; };
 		8F282BB1EC19807AE9740261 /* EditorExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51EAAF50757D81EE636FD09 /* EditorExportTests.swift */; };
@@ -110,6 +112,7 @@
 		6450DABE1F769645F0BEE875 /* HotkeyConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyConfigTests.swift; sourceTree = "<group>"; };
 		658DBCC057BBD66F4F4324D5 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		662DA81A008F7F3E5B82BAFB /* WindowComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowComposerTests.swift; sourceTree = "<group>"; };
+		67A23DC81BF49FB58F5C7FD6 /* MainMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuTests.swift; sourceTree = "<group>"; };
 		6B1402CB43FAF2EFC81E8377 /* HistoryCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryCardView.swift; sourceTree = "<group>"; };
 		6CC37BB06805F27C8F188CEF /* WindowComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowComposer.swift; sourceTree = "<group>"; };
 		6CF0A7B2BFA72F8DBAE52054 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -119,6 +122,7 @@
 		8671B2F1AA534D40842249DA /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		8BC03D43D4430B7B842D888A /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		8CA8798B420F378498D3F57F /* EditorFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorFocusTests.swift; sourceTree = "<group>"; };
+		8E93F7DC874BF8E156B1BF74 /* MainMenuController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuController.swift; sourceTree = "<group>"; };
 		90B5FB5027BE5264B9056E65 /* FilenameTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameTemplateTests.swift; sourceTree = "<group>"; };
 		9A5ECA468F765B05DE4A31E4 /* SettingsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStoreTests.swift; sourceTree = "<group>"; };
 		A5BC016D179742A8ED78A4B2 /* PasteServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteServiceTests.swift; sourceTree = "<group>"; };
@@ -158,6 +162,7 @@
 				410F2C23E237600E59950DF1 /* HotkeyRecorderView.swift */,
 				AFB7605B3A6DE03D721E3D52 /* HUDPanel.swift */,
 				628C2119C4ED7F0154389F01 /* main.swift */,
+				8E93F7DC874BF8E156B1BF74 /* MainMenuController.swift */,
 				4A9E547F4466EB9004F2825C /* PasteService.swift */,
 				8BC03D43D4430B7B842D888A /* Permissions.swift */,
 				E2C65A8643CEF6341FCC49B4 /* PreviousAppTracker.swift */,
@@ -214,6 +219,7 @@
 				31D3D6C3FF857A7A5BBF9619 /* HotkeyRecorderTests.swift */,
 				3919FD5144392BAAE13B9121 /* ImageIOTests.swift */,
 				5A4284A9B48200EBADE85BF6 /* LoginItemTests.swift */,
+				67A23DC81BF49FB58F5C7FD6 /* MainMenuTests.swift */,
 				A5BC016D179742A8ED78A4B2 /* PasteServiceTests.swift */,
 				4A1813A9888EBE3778ECC2DC /* PreviousAppTrackerTests.swift */,
 				0EE8F692487E6ED31436365E /* ScreenGeometryTests.swift */,
@@ -394,6 +400,7 @@
 				D4C8549BB6A555B3D2EBDC61 /* HotkeyRecorderTests.swift in Sources */,
 				7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */,
 				831830D75859B11460EDF1C8 /* LoginItemTests.swift in Sources */,
+				3568E9709BC3AC6FC2ABB065 /* MainMenuTests.swift in Sources */,
 				56B938CE908D2F1CE8F10FEE /* PasteServiceTests.swift in Sources */,
 				93F0015F8F6DA90461C3CC6D /* PreviousAppTrackerTests.swift in Sources */,
 				9ABEAD0702A2E02EDFFEEF6D /* ScreenGeometryTests.swift in Sources */,
@@ -429,6 +436,7 @@
 				3238C07DC5E172C77E23AE15 /* HotkeyRecorderView.swift in Sources */,
 				47400E57A4970034D8DF0A35 /* ImageIO.swift in Sources */,
 				6E200036C2BDF4BFA12D641C /* LoginItemController.swift in Sources */,
+				835FAD7788D369A1127DC38F /* MainMenuController.swift in Sources */,
 				43AB4A24B281FACE2564801B /* NSWindow+Centering.swift in Sources */,
 				D839C2CD6CCA9CF3895703AE /* PasteService.swift in Sources */,
 				913E6C089707AB23C3880E45 /* PasteboardWriter.swift in Sources */,

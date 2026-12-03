@@ -99,6 +99,12 @@ final class AppEnvironment {
         settingsWindow?.show()
     }
 
+    /// Shows the single history window. It is created at launch, so this only
+    /// brings the existing instance forward.
+    func showHistory() {
+        historyWindow?.show()
+    }
+
     func start() {
         // The test host would otherwise claim ⇧⌘1/2/3 on every test run.
         if !Self.isRunningTests {
