@@ -165,9 +165,10 @@ Tools and defaults:
 Interaction rules:
 
 - Pointer: click selects (topmost hit), drag moves, Delete removes, arrow keys
-  nudge 1 px (`⇧` = 10 px); resizing via handles (8 for rect tools, 2 endpoints
-  for line/arrow/ruler); selected annotation shows a 1 px accent outline (counters
-  use the anchor marker instead).
+  nudge 1 px and accelerate on key repeat through 2, 3, 5, 8, 12, 18, 26, 36, 48
+  up to 64 px, with `⇧` multiplying the current step by ten; resizing via handles
+  (8 for rect tools, 2 endpoints for line/arrow/ruler); selected annotation shows
+  a 1 px accent outline (counters use the anchor marker instead).
 - Shift constrains arrow/line/ruler to 15° increments; Option centers
   rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom/
   magnifier square.

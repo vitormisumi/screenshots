@@ -65,7 +65,7 @@ In the editor:
 | ⌘S | Save the image and close the editor |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | Delete | Delete the selected annotation |
-| Arrow keys | Nudge the selected annotation (hold ⇧ for larger steps); with nothing selected they do nothing |
+| Arrow keys | Nudge the selected annotation; holding a key accelerates the step and ⇧ multiplies the current step by ten; with nothing selected they do nothing |
 | V A L R H T N M B E S Z G | Pointer, Arrow, Line, Rectangle, Highlighter, Text, Counter, Ruler, Blur, Erase, Spotlight, Zoom, Magnifier |
 
 Esc cancels inline text instead of copying; Return commits it and Esc cancels
@@ -140,3 +140,7 @@ previous app; otherwise it falls back to copying.
 - Area capture is click-drag only; the selection cannot be resized or adjusted.
 - Ad-hoc signing can re-prompt for Screen Recording after rebuilds.
 - Paste falls back to copy when no previous app was recorded or it has quit.
+- PNG encoding and history writes run on the main thread, so a very large capture
+  can pause the UI briefly.
+- History persistence failures are logged and the capture or export still
+  succeeds; prune failures during an insert stay silent by design.

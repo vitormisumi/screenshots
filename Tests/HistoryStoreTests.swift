@@ -310,15 +310,19 @@ final class HistoryStoreTests: XCTestCase {
             date: date(10)
         )
 
-        // An immutable PNG makes that one removal fail.
+        // An immutable PNG makes that one removal fail. Restore the flag in a
+        // teardown block: `defer` is skipped when an assertion turns into the
+        // `continueAfterFailure = false` exception, which would leave the file
+        // immutable and defeat the directory teardown.
+        let blockedPNG = pngURL(for: blocked)
         try FileManager.default.setAttributes(
             [.immutable: true],
-            ofItemAtPath: pngURL(for: blocked).path
+            ofItemAtPath: blockedPNG.path
         )
-        defer {
+        addTeardownBlock {
             try? FileManager.default.setAttributes(
                 [.immutable: false],
-                ofItemAtPath: pngURL(for: blocked).path
+                ofItemAtPath: blockedPNG.path
             )
         }
 
@@ -473,15 +477,19 @@ final class HistoryStoreTests: XCTestCase {
             date: date(10)
         )
 
-        // An immutable PNG makes the oldest entry's removal fail.
+        // An immutable PNG makes the oldest entry's removal fail. Restore the
+        // flag in a teardown block: `defer` is skipped when an assertion turns
+        // into the `continueAfterFailure = false` exception, which would leave
+        // the file immutable and defeat the directory teardown.
+        let oldestPNG = pngURL(for: oldest)
         try FileManager.default.setAttributes(
             [.immutable: true],
-            ofItemAtPath: pngURL(for: oldest).path
+            ofItemAtPath: oldestPNG.path
         )
-        defer {
+        addTeardownBlock {
             try? FileManager.default.setAttributes(
                 [.immutable: false],
-                ofItemAtPath: pngURL(for: oldest).path
+                ofItemAtPath: oldestPNG.path
             )
         }
 

@@ -65,9 +65,11 @@ final class AppEnvironment {
         }
     }
 
-    /// `true` while the unit-test bundle hosts this app. The test host runs the
-    /// real launch path, so global hotkey registration and the modal conflict
-    /// notice stay off there; a real launch is unaffected.
+    /// `true` while the unit-test bundle hosts this app.
+    /// `applicationDidFinishLaunching` returns before constructing the
+    /// environment on a test launch, so the `start()` gates remain only as
+    /// defence in depth for direct construction under tests; a real launch is
+    /// unaffected.
     static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
