@@ -28,6 +28,7 @@ final class LoginItemTests: XCTestCase {
     func testInitFromDisabledSyncsTheSettingToOff() {
         let service = FakeLoginItemService(status: .disabled)
         let settings = SettingsStore(defaults: defaults)
+        settings.launchAtLogin = true
 
         let controller = LoginItemController(settings: settings, service: service)
 
@@ -65,6 +66,7 @@ final class LoginItemTests: XCTestCase {
     func testInitFromUnavailableLeavesTheToggleOff() {
         let service = FakeLoginItemService(status: .unavailable("Not in /Applications"))
         let settings = SettingsStore(defaults: defaults)
+        settings.launchAtLogin = true
 
         let controller = LoginItemController(settings: settings, service: service)
 
@@ -86,6 +88,23 @@ final class LoginItemTests: XCTestCase {
         XCTAssertEqual(service.registerCallCount, 1)
         XCTAssertEqual(service.unregisterCallCount, 0)
         XCTAssertEqual(controller.status, .enabled)
+        XCTAssertTrue(controller.isOn)
+        XCTAssertTrue(settings.launchAtLogin)
+        XCTAssertNil(controller.errorMessage)
+    }
+
+    func testRegisterSuccessCanRequireApprovalAndStillCountsAsOn() {
+        let service = FakeLoginItemService(status: .disabled)
+        let settings = SettingsStore(defaults: defaults)
+        let controller = LoginItemController(settings: settings, service: service)
+        service.statusAfterRegister = .requiresApproval
+
+        controller.setEnabled(true)
+
+        XCTAssertEqual(service.registerCallCount, 1)
+        XCTAssertEqual(service.unregisterCallCount, 0)
+        XCTAssertEqual(controller.status, .requiresApproval)
+        XCTAssertTrue(controller.requiresApproval)
         XCTAssertTrue(controller.isOn)
         XCTAssertTrue(settings.launchAtLogin)
         XCTAssertNil(controller.errorMessage)
@@ -113,14 +132,16 @@ final class LoginItemTests: XCTestCase {
         let settings = SettingsStore(defaults: defaults)
         let controller = LoginItemController(settings: settings, service: service)
         service.registerError = LoginItemTestError(description: "Registration refused")
+        service.statusAfterRegisterFailure = .requiresApproval
 
         controller.setEnabled(true)
 
         XCTAssertEqual(service.registerCallCount, 1)
-        XCTAssertEqual(controller.errorMessage, "Registration refused")
-        XCTAssertEqual(controller.status, .disabled)
-        XCTAssertFalse(controller.isOn)
-        XCTAssertFalse(settings.launchAtLogin)
+        XCTAssertEqual(controller.errorMessage, "Couldn't change launch at login. Registration refused")
+        XCTAssertEqual(controller.status, .requiresApproval)
+        XCTAssertTrue(controller.isOn)
+        XCTAssertTrue(controller.requiresApproval)
+        XCTAssertTrue(settings.launchAtLogin)
     }
 
     func testUnregisterFailureSurfacesTheErrorAndRefreshesTheStatus() {
@@ -128,14 +149,15 @@ final class LoginItemTests: XCTestCase {
         let settings = SettingsStore(defaults: defaults)
         let controller = LoginItemController(settings: settings, service: service)
         service.unregisterError = LoginItemTestError(description: "Removal refused")
+        service.statusAfterUnregisterFailure = .disabled
 
         controller.setEnabled(false)
 
         XCTAssertEqual(service.unregisterCallCount, 1)
-        XCTAssertEqual(controller.errorMessage, "Removal refused")
-        XCTAssertEqual(controller.status, .enabled)
-        XCTAssertTrue(controller.isOn)
-        XCTAssertTrue(settings.launchAtLogin)
+        XCTAssertEqual(controller.errorMessage, "Couldn't change launch at login. Removal refused")
+        XCTAssertEqual(controller.status, .disabled)
+        XCTAssertFalse(controller.isOn)
+        XCTAssertFalse(settings.launchAtLogin)
     }
 
     func testASuccessfulToggleClearsAPreviousError() {
@@ -151,6 +173,18 @@ final class LoginItemTests: XCTestCase {
         XCTAssertNil(controller.errorMessage)
         XCTAssertEqual(controller.status, .enabled)
         XCTAssertTrue(settings.launchAtLogin)
+    }
+
+    func testRefreshPreservesTheErrorFromAFailedToggle() {
+        let service = FakeLoginItemService(status: .disabled)
+        let settings = SettingsStore(defaults: defaults)
+        let controller = LoginItemController(settings: settings, service: service)
+        service.registerError = LoginItemTestError(description: "Registration refused")
+        controller.setEnabled(true)
+
+        controller.refresh()
+
+        XCTAssertEqual(controller.errorMessage, "Couldn't change launch at login. Registration refused")
     }
 
     // MARK: - External changes
@@ -194,6 +228,9 @@ final class LoginItemTests: XCTestCase {
 @MainActor
 private final class FakeLoginItemService: LoginItemService {
     var status: LoginItemStatus
+    var statusAfterRegister: LoginItemStatus = .enabled
+    var statusAfterRegisterFailure: LoginItemStatus?
+    var statusAfterUnregisterFailure: LoginItemStatus?
     var registerError: Error?
     var unregisterError: Error?
     private(set) var registerCallCount = 0
@@ -207,14 +244,20 @@ private final class FakeLoginItemService: LoginItemService {
     func register() throws {
         registerCallCount += 1
         if let registerError {
+            if let statusAfterRegisterFailure {
+                status = statusAfterRegisterFailure
+            }
             throw registerError
         }
-        status = .enabled
+        status = statusAfterRegister
     }
 
     func unregister() throws {
         unregisterCallCount += 1
         if let unregisterError {
+            if let statusAfterUnregisterFailure {
+                status = statusAfterUnregisterFailure
+            }
             throw unregisterError
         }
         status = .disabled

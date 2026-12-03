@@ -69,11 +69,15 @@ final class LoginItemController {
     private(set) var status: LoginItemStatus
     private(set) var errorMessage: String?
 
-    init(settings: SettingsStore, service: LoginItemService? = nil) {
+    init(settings: SettingsStore, service: LoginItemService) {
         self.settings = settings
-        self.service = service ?? SystemLoginItemService()
-        status = self.service.status
+        self.service = service
+        status = service.status
         syncSetting()
+    }
+
+    convenience init(settings: SettingsStore) {
+        self.init(settings: settings, service: SystemLoginItemService())
     }
 
     /// On for both `.enabled` and `.requiresApproval`: the user asked for it and
@@ -100,7 +104,7 @@ final class LoginItemController {
             }
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = "Couldn't change launch at login. " + error.localizedDescription
         }
         // Always re-read the service, so a failure never leaves a stale toggle.
         status = service.status
