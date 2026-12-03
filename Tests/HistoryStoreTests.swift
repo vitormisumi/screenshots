@@ -460,6 +460,50 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: pngURL(for: entry).path))
     }
 
+    func testPruneDropsTheEntryAndThrowsWhenAFileCannotBeRemoved() throws {
+        let store = HistoryStore(directory: directory)
+        let oldest = try store.insert(
+            image: try makeImage(width: 10, height: 8),
+            kind: .screen,
+            date: date(0)
+        )
+        let newest = try store.insert(
+            image: try makeImage(width: 12, height: 9),
+            kind: .area,
+            date: date(10)
+        )
+
+        // An immutable PNG makes the oldest entry's removal fail.
+        try FileManager.default.setAttributes(
+            [.immutable: true],
+            ofItemAtPath: pngURL(for: oldest).path
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.immutable: false],
+                ofItemAtPath: pngURL(for: oldest).path
+            )
+        }
+
+        XCTAssertThrowsError(try store.prune(limit: 1))
+
+        XCTAssertEqual(
+            store.entries.map(\.id),
+            [newest.id],
+            "an entry whose PNG cannot be removed is still dropped from memory"
+        )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: jsonURL(for: oldest).path),
+            "a failed PNG removal must not stop the JSON removal"
+        )
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: pngURL(for: oldest).path),
+            "the removal that failed is left on disk"
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pngURL(for: newest).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: jsonURL(for: newest).path))
+    }
+
     // MARK: - Corrupted storage
 
     func testCorruptJSONAndMissingPNGAreSkipped() throws {

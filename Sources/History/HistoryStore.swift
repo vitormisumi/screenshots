@@ -150,13 +150,28 @@ final class HistoryStore {
         }
     }
 
-    /// Deletes the oldest entries beyond `limit`, files included.
+    /// Deletes the oldest entries beyond `limit`, files included. Every file
+    /// removal is attempted and each over-limit entry is dropped from memory
+    /// with its cached thumbnails even when a file cannot be removed; the first
+    /// removal error is thrown after the loop.
     func prune(limit: Int) throws {
+        var failure: Swift.Error?
         while entries.count > limit, let entry = entries.last {
-            try removeFileIfPresent(pngURL(for: entry.id))
-            try removeFileIfPresent(jsonURL(for: entry.id))
+            do {
+                try removeFileIfPresent(pngURL(for: entry.id))
+            } catch {
+                failure = failure ?? error
+            }
+            do {
+                try removeFileIfPresent(jsonURL(for: entry.id))
+            } catch {
+                failure = failure ?? error
+            }
             entries.removeLast()
             invalidateThumbnails(for: entry.id)
+        }
+        if let failure {
+            throw failure
         }
     }
 

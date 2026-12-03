@@ -55,7 +55,10 @@ final class PasteServiceTests: XCTestCase {
 
         let outcome = service.deliver(
             image: try makeImage(),
-            to: PasteService.Target { order.append("activate") },
+            to: PasteService.Target {
+                order.append("activate")
+                return true
+            },
             pasteboard: pasteboard
         )
 
@@ -67,7 +70,7 @@ final class PasteServiceTests: XCTestCase {
         XCTAssertEqual(order, [], "no hide, activate or post without Accessibility")
     }
 
-    func testTrustedAccessibilityHidesThenActivatesThenPostsAfterTheDelay() throws {
+    func testTrustedAccessibilityActivatesThenHidesThenPostsAfterTheDelay() throws {
         var order: [String] = []
         var prompts: [Bool] = []
         var scheduledDelays: [TimeInterval] = []
@@ -88,22 +91,57 @@ final class PasteServiceTests: XCTestCase {
 
         let outcome = service.deliver(
             image: try makeImage(),
-            to: PasteService.Target { order.append("activate") },
+            to: PasteService.Target {
+                order.append("activate")
+                return true
+            },
             pasteboard: pasteboard
         )
 
         XCTAssertEqual(outcome, .pasted)
         XCTAssertEqual(prompts, [false], "a trusted check never asks for the prompt")
-        XCTAssertEqual(order, ["hide", "activate"], "paste is scheduled, not posted inline")
+        XCTAssertEqual(
+            order,
+            ["activate", "hide"],
+            "a successful activation comes first, then the window hides"
+        )
         XCTAssertEqual(scheduledDelays, [0.2])
         let item = try XCTUnwrap(pasteboard.pasteboardItems?.first)
         XCTAssertTrue(item.types.contains(.png))
         XCTAssertTrue(item.types.contains(.tiff))
 
         let action = try XCTUnwrap(scheduledAction)
-        XCTAssertEqual(order, ["hide", "activate"], "post still waits for the captured action")
+        XCTAssertEqual(order, ["activate", "hide"], "post still waits for the captured action")
         action()
-        XCTAssertEqual(order, ["hide", "activate", "post"])
+        XCTAssertEqual(order, ["activate", "hide", "post"])
+    }
+
+    func testFailedActivationDegradesToCopiedWithoutHidingSchedulingOrPosting() throws {
+        var order: [String] = []
+        var schedules = 0
+        let dependencies = PasteService.Dependencies(
+            isAccessibilityTrusted: { _ in true },
+            hide: { order.append("hide") },
+            postCommandV: { order.append("post") },
+            schedule: { _, _ in schedules += 1 }
+        )
+        let service = PasteService(dependencies: dependencies)
+
+        let outcome = service.deliver(
+            image: try makeImage(),
+            to: PasteService.Target {
+                order.append("activate")
+                return false
+            },
+            pasteboard: pasteboard
+        )
+
+        XCTAssertEqual(outcome, .copied)
+        let item = try XCTUnwrap(pasteboard.pasteboardItems?.first)
+        XCTAssertTrue(item.types.contains(.png))
+        XCTAssertTrue(item.types.contains(.tiff))
+        XCTAssertEqual(order, ["activate"], "a failed activation must not hide or post")
+        XCTAssertEqual(schedules, 0, "a failed activation must not schedule")
     }
 
     func testScheduledPasteSurvivesTheServiceBeingReleased() throws {
@@ -119,7 +157,10 @@ final class PasteServiceTests: XCTestCase {
 
         let outcome = service?.deliver(
             image: try makeImage(),
-            to: PasteService.Target { order.append("activate") },
+            to: PasteService.Target {
+                order.append("activate")
+                return true
+            },
             pasteboard: pasteboard
         )
 
@@ -130,7 +171,7 @@ final class PasteServiceTests: XCTestCase {
         action()
         XCTAssertEqual(
             order,
-            ["hide", "activate", "post"],
+            ["activate", "hide", "post"],
             "the scheduled ⌘V must not depend on the service still being alive"
         )
     }

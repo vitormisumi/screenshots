@@ -104,7 +104,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate {
             pasteImage: { image, pasteboard in
                 let target = tracker.target.map { application in
                     PasteService.Target {
-                        _ = application.activate(
+                        application.activate(
                             from: NSRunningApplication.current,
                             options: []
                         )
@@ -194,14 +194,23 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Removes the entry and both files immediately, without confirmation.
+    /// A file that cannot be removed is logged; the entry is still dropped.
     func delete(_ entry: HistoryEntry) {
-        try? store.delete(entryID: entry.id)
+        do {
+            try store.delete(entryID: entry.id)
+        } catch {
+            NSLog("Screenshots: history delete failed: \(error)")
+        }
     }
 
     /// Removes every entry and file once the injected confirmation agrees.
     func clear() {
         guard dependencies.confirmClear() else { return }
-        try? store.deleteAll()
+        do {
+            try store.deleteAll()
+        } catch {
+            NSLog("Screenshots: history clear failed: \(error)")
+        }
     }
 
     /// Writes the stored PNG wherever the save panel points, named from the

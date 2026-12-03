@@ -16,7 +16,8 @@ final class PasteService {
     }
 
     struct Target {
-        let activate: () -> Void
+        /// Returns `false` when the application could not be activated.
+        let activate: () -> Bool
     }
 
     struct Dependencies {
@@ -36,7 +37,9 @@ final class PasteService {
 
     /// Copies the image, then pastes into `target` when one is known and
     /// Accessibility is granted. A missing target or permission degrades to copy;
-    /// a failed pasteboard write reports `.copyFailed` and does nothing else.
+    /// a failed activation also degrades to copy, since a paste sent to the
+    /// wrong app is worse than no paste. A failed pasteboard write reports
+    /// `.copyFailed` and does nothing else.
     @discardableResult
     func deliver(
         image: CGImage,
@@ -58,8 +61,14 @@ final class PasteService {
             return .accessibilityRequired
         }
 
+        // The image is already on the pasteboard. Only a target that really
+        // became frontmost gets the synthetic ⌘V, so a failed activation leaves
+        // the image merely copied instead of pasting into the wrong app.
+        guard target.activate() else {
+            return .copied
+        }
+
         dependencies.hide()
-        target.activate()
         // Capture the command rather than self: a per-action service released
         // before the delay must still paste, since the caller got `.pasted`.
         let post = dependencies.postCommandV

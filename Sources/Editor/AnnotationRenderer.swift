@@ -11,7 +11,14 @@ import CoreText
 /// stay visible on top.
 enum AnnotationRenderer {
     private static let ciContext = CIContext()
-    private static let blurCache = NSCache<NSString, CGImage>()
+    /// Caps the cached blur crops so a long editing session cannot grow the
+    /// cache without bound.
+    private static let blurCacheCostLimit = 64 * 1024 * 1024
+    private static let blurCache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = AnnotationRenderer.blurCacheCostLimit
+        return cache
+    }()
 
     /// - Parameters:
     ///   - annotations: drawn in array order, so later annotations sit on top.
@@ -500,7 +507,11 @@ enum AnnotationRenderer {
             .cropped(to: crop)
         guard let output = ciContext.createCGImage(blurred, from: crop) else { return nil }
 
-        blurCache.setObject(output, forKey: key)
+        blurCache.setObject(
+            output,
+            forKey: key,
+            cost: output.bytesPerRow * output.height
+        )
         return (output, rect)
     }
 

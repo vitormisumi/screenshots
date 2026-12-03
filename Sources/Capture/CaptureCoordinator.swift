@@ -143,7 +143,13 @@ final class CaptureCoordinator {
     /// configured after-capture action (spec §6). A failed history insert must
     /// not block the capture or the action.
     func finishCapture(_ image: CGImage, kind: CaptureKind) {
-        let entry = try? history.insert(image: image, kind: kind)
+        let entry: HistoryEntry?
+        do {
+            entry = try history.insert(image: image, kind: kind)
+        } catch {
+            NSLog("Screenshots: history insert failed: \(error)")
+            entry = nil
+        }
         switch settings.afterCaptureAction {
         case .edit:
             presentEditor(for: image, kind: kind, historyEntryID: entry?.id)
@@ -186,7 +192,11 @@ final class CaptureCoordinator {
         if let historyEntryID {
             onImageExported = { [weak self] image in
                 guard let self else { return }
-                try? self.history.updateImage(entryID: historyEntryID, image: image)
+                do {
+                    try self.history.updateImage(entryID: historyEntryID, image: image)
+                } catch {
+                    NSLog("Screenshots: history update failed: \(error)")
+                }
             }
         } else {
             onImageExported = nil

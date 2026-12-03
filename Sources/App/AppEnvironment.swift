@@ -1,7 +1,7 @@
 import AppKit
 
-/// Holds the long-lived objects of the running app: settings, history and the
-/// previous-app tracker. Later tasks add the history window here.
+/// Holds the long-lived objects of the running app: settings, history, the
+/// previous-app tracker, the status item and the windows.
 @MainActor
 final class AppEnvironment {
     let settings: SettingsStore

@@ -1,8 +1,8 @@
 import AppKit
 import Observation
 
-/// Owns the menu bar status item and its menu. Items for features that are not
-/// implemented yet stay disabled rather than pretending to work.
+/// Owns the menu bar status item and its menu, keeping both in sync with the
+/// current settings.
 @MainActor
 final class StatusItemController: NSObject {
     /// Called when Capture Screen is chosen, once the menu has closed.

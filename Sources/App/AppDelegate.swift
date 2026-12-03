@@ -9,6 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        // The XCTest host launches this app too. Building the environment there
+        // would open and prune the real history, write real defaults and sync
+        // the real login-item flag, so the hosted test run stops here.
+        guard !AppEnvironment.isRunningTests else { return }
+
         let environment = AppEnvironment(settings: SettingsStore())
         environment.start()
         self.environment = environment
