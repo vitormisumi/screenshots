@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The editor chrome: a tool pill above a per-tool option bar, both stacked
+/// The editor chrome: one control bar (tools | colour + width | tool options)
 /// above the AppKit canvas.
 struct EditorView: View {
     @Bindable var state: EditorState
@@ -10,10 +10,8 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolPill
+            controlBar
                 .padding(.top, 12)
-                .padding(.bottom, 6)
-            optionBar
                 .padding(.bottom, 8)
             CanvasRepresentable(state: state, onCopy: onCopy, onSave: onSave)
                 .overlay(alignment: .bottomTrailing) {
@@ -81,39 +79,32 @@ struct EditorView: View {
         .help(help)
     }
 
-    private var toolPill: some View {
+    private var controlBar: some View {
         HStack(spacing: 6) {
-            ForEach(EditorTool.allCases) { tool in
-                Button {
-                    state.tool = tool
-                } label: {
-                    Image(systemName: tool.symbolName)
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 28, height: 26)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
-                        )
-                        .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+            HStack(spacing: 4) {
+                ForEach(EditorTool.allCases) { tool in
+                    Button {
+                        state.tool = tool
+                    } label: {
+                        Image(systemName: tool.symbolName)
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 26, height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
+                            )
+                            .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(tool.displayName)
+                    .accessibilityLabel(tool.displayName)
+                    .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .help(tool.displayName)
-                .accessibilityLabel(tool.displayName)
-                .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
             }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.primary.opacity(0.08))
-        )
-        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-    }
 
-    private var optionBar: some View {
-        HStack(spacing: 10) {
+            Divider()
+                .frame(height: 20)
+
             ColorPicker("", selection: colorBinding, supportsOpacity: false)
                 .labelsHidden()
                 .frame(width: 28)
@@ -121,24 +112,27 @@ struct EditorView: View {
                 .accessibilityLabel("Colour")
 
             Slider(value: widthBinding, in: 1...40)
-                .frame(width: 90)
+                .frame(minWidth: 44, idealWidth: 90, maxWidth: 110)
                 .help("Stroke width")
                 .accessibilityLabel("Stroke width")
 
-            if hasToolOptions {
-                Divider()
-                    .frame(height: 18)
-                toolOptions
+            HStack(spacing: 6) {
+                if hasToolOptions {
+                    Divider()
+                        .frame(height: 20)
+                    toolOptions
+                }
             }
+            .frame(minWidth: 0, idealWidth: 150, maxWidth: 150, alignment: .leading)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(Color.primary.opacity(0.08))
         )
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
     }
 
     /// A selected annotation drives the type-specific control only when its
@@ -254,7 +248,7 @@ struct EditorView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Slider(value: value, in: range)
-                .frame(width: 96)
+                .frame(minWidth: 44, idealWidth: 96, maxWidth: 110)
                 .accessibilityLabel(help)
                 .accessibilityValue(spokenValue ?? label)
             Text(label)

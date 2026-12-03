@@ -132,10 +132,10 @@ the visible frame. Layout:
 
 - Canvas card centered on a subtle checkerboard (`#1E1E1E`/`#262626` in dark,
   `#ECECEC`/`#F5F5F5` in light) with a soft shadow.
-- Tool pill stacked at the top (`.ultraThinMaterial`, 13 icon buttons).
-- Option bar below it: `NSColorWell`, width slider, and the selected
-  annotation/tool control (text size, counter size, blur radius, zoom/magnifier
-  factor, spotlight shape).
+- Control bar across the top (`.ultraThinMaterial`, 13 icon buttons), then a
+  divider, the colour well and width slider, then another divider and the
+  selected annotation/tool control (text size, counter size, blur radius,
+  zoom/magnifier factor, spotlight shape).
 - Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
   button — closing the window discards annotations and keeps the original in
   history.
