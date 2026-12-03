@@ -13,7 +13,9 @@
 		0E6AB1AAC84F4DC8F2D69D5B /* FilenameTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90B5FB5027BE5264B9056E65 /* FilenameTemplateTests.swift */; };
 		0F105F9FC4A3F142C52AC67C /* WindowComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CC37BB06805F27C8F188CEF /* WindowComposer.swift */; };
 		0F98975547B7A672CF36E9B9 /* HistoryCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1402CB43FAF2EFC81E8377 /* HistoryCardView.swift */; };
+		19D612094A938DBF0AD121E5 /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F6181C115857F6FBC0E9FA4 /* HotkeyManager.swift */; };
 		2293F92AB884A79A9008B3F2 /* EditorFocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CA8798B420F378498D3F57F /* EditorFocusTests.swift */; };
+		23AC25CB176476ED9CDAE18A /* HotkeyManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E632965FC7295D868FECC45 /* HotkeyManagerTests.swift */; };
 		25C040B665A25B99808FB045 /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A5ECA468F765B05DE4A31E4 /* SettingsStoreTests.swift */; };
 		2E6D94D6355E1EEAE42B6EA8 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 658DBCC057BBD66F4F4324D5 /* EditorView.swift */; };
 		301C7C709491C63A42482FDF /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D825952FB7F9502BB1A74E /* ScreenGeometry.swift */; };
@@ -76,7 +78,9 @@
 		0EE8F692487E6ED31436365E /* ScreenGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGeometryTests.swift; sourceTree = "<group>"; };
 		144CD836CAF2E9657BBADE20 /* StatusItemController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemController.swift; sourceTree = "<group>"; };
 		1489B28A4E671A33E2AB080D /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
+		1E632965FC7295D868FECC45 /* HotkeyManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManagerTests.swift; sourceTree = "<group>"; };
 		1EB9403EE44281F1E308A063 /* FilenameTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameTemplate.swift; sourceTree = "<group>"; };
+		1F6181C115857F6FBC0E9FA4 /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
 		23BBFC708D500974269C869B /* EditorState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorState.swift; sourceTree = "<group>"; };
 		2D8AA1140ACEC61AAF87A879 /* WindowSelectionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowSelectionController.swift; sourceTree = "<group>"; };
 		31A4365133E1AD75716E4095 /* AnnotationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationTests.swift; sourceTree = "<group>"; };
@@ -136,6 +140,7 @@
 			children = (
 				0823A2F5012FF8362D5760C9 /* AppDelegate.swift */,
 				1489B28A4E671A33E2AB080D /* AppEnvironment.swift */,
+				1F6181C115857F6FBC0E9FA4 /* HotkeyManager.swift */,
 				AFB7605B3A6DE03D721E3D52 /* HUDPanel.swift */,
 				628C2119C4ED7F0154389F01 /* main.swift */,
 				4A9E547F4466EB9004F2825C /* PasteService.swift */,
@@ -190,6 +195,7 @@
 				54BB0D22DE919AA094D47C98 /* HistoryStoreTests.swift */,
 				BD5C6E3A0C6A19C7A018E973 /* HistoryWindowTests.swift */,
 				6450DABE1F769645F0BEE875 /* HotkeyConfigTests.swift */,
+				1E632965FC7295D868FECC45 /* HotkeyManagerTests.swift */,
 				3919FD5144392BAAE13B9121 /* ImageIOTests.swift */,
 				A5BC016D179742A8ED78A4B2 /* PasteServiceTests.swift */,
 				4A1813A9888EBE3778ECC2DC /* PreviousAppTrackerTests.swift */,
@@ -363,6 +369,7 @@
 				DB0E0E39C024649D2F8F04CD /* HistoryStoreTests.swift in Sources */,
 				50A4FA60C56563DB12F5BEA3 /* HistoryWindowTests.swift in Sources */,
 				42374D56168D64C3CDD38B1B /* HotkeyConfigTests.swift in Sources */,
+				23AC25CB176476ED9CDAE18A /* HotkeyManagerTests.swift in Sources */,
 				7224D57F48AF2F336CE53A70 /* ImageIOTests.swift in Sources */,
 				56B938CE908D2F1CE8F10FEE /* PasteServiceTests.swift in Sources */,
 				93F0015F8F6DA90461C3CC6D /* PreviousAppTrackerTests.swift in Sources */,
@@ -394,6 +401,7 @@
 				5C801EDB08EC406EF66EFE65 /* HistoryStore.swift in Sources */,
 				CD00A31BFE1B1A29CE540382 /* HistoryView.swift in Sources */,
 				D982D19E8867FCCF3E766C9E /* HistoryWindowController.swift in Sources */,
+				19D612094A938DBF0AD121E5 /* HotkeyManager.swift in Sources */,
 				47400E57A4970034D8DF0A35 /* ImageIO.swift in Sources */,
 				43AB4A24B281FACE2564801B /* NSWindow+Centering.swift in Sources */,
 				D839C2CD6CCA9CF3895703AE /* PasteService.swift in Sources */,

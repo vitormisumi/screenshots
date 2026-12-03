@@ -72,9 +72,9 @@ extension HotkeyConfig {
         let menuEquivalent: String?
     }
 
-    /// Keys the app can bind, in ANSI layout terms. Keypad keys are deliberately
-    /// absent: their glyphs would be ambiguous with the main digits and a menu
-    /// key equivalent cannot express them.
+    /// Keys the app can bind: ANSI keys plus the ISO section key `§`. Keypad
+    /// keys are deliberately absent: their glyphs would be ambiguous with the
+    /// main digits and a menu key equivalent cannot express them.
     private static let keys: [UInt32: KeyDefinition] = {
         var table: [UInt32: KeyDefinition] = [:]
 

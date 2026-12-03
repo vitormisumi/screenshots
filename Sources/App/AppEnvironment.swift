@@ -11,6 +11,7 @@ final class AppEnvironment {
     private let captureCoordinator: CaptureCoordinator
     private(set) var statusItemController: StatusItemController?
     private(set) var historyWindow: HistoryWindowController?
+    private(set) var hotkeyManager: HotkeyManager?
 
     init(settings: SettingsStore) {
         self.settings = settings
@@ -65,6 +66,18 @@ final class AppEnvironment {
     }
 
     func start() {
+        if hotkeyManager == nil {
+            hotkeyManager = HotkeyManager(settings: settings) { [weak self] kind in
+                guard let self else { return }
+                switch kind {
+                case .screen: self.captureCoordinator.beginScreen()
+                case .area: self.captureCoordinator.beginArea()
+                case .window: self.captureCoordinator.beginWindow()
+                }
+            }
+        }
+        hotkeyManager?.register()
+
         let statusItemController = StatusItemController(settings: settings)
         statusItemController.onCaptureScreen = { [weak self] in
             self?.captureCoordinator.beginScreen()
@@ -80,5 +93,18 @@ final class AppEnvironment {
         }
         statusItemController.refresh()
         self.statusItemController = statusItemController
+
+        // Let the launch work finish first, then explain the macOS conflict on
+        // the next main-queue turn. The unit-test host launches this app too; a
+        // modal launch alert would keep the test host from terminating, so the
+        // notice is only scheduled for a real launch.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                MainActor.assumeIsolated {
+                    HotkeyConflictNotice.presentIfNeeded(settings: self.settings)
+                }
+            }
+        }
     }
 }

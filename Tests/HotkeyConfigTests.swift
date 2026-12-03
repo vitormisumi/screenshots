@@ -242,6 +242,7 @@ final class HotkeyConfigTests: XCTestCase {
 
     func testReservedShortcutsAreTheThreeCommandOnlyMenuShortcuts() {
         XCTAssertEqual(HotkeyConfig.reservedShortcuts.map(\.keyCode), [12, 16, 43])
+        XCTAssertEqual(HotkeyConfig.reservedShortcuts.map(\.displayString), ["⌘Q", "⌘Y", "⌘,"])
         XCTAssertTrue(
             HotkeyConfig.reservedShortcuts.allSatisfy { $0.modifiers == HotkeyConfig.command },
             "the app's own menu shortcuts are command-only"
