@@ -65,7 +65,7 @@ In the editor:
 | ⌘S | Save the image and close the editor |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | Delete | Delete the selected annotation |
-| Arrow keys | Nudge the selected annotation (hold ⇧ for larger steps) |
+| Arrow keys | Nudge the selected annotation (hold ⇧ for larger steps); with nothing selected they do nothing |
 | V A L R H T N M B E S Z G | Pointer, Arrow, Line, Rectangle, Highlighter, Text, Counter, Ruler, Blur, Erase, Spotlight, Zoom, Magnifier |
 
 Esc cancels inline text instead of copying; Return commits it and Esc cancels
@@ -84,8 +84,11 @@ it. ⌘S commits an in-progress text field before saving.
 - **Save folder**: defaults to `~/Desktop`.
 - **Shortcuts**: recorders for the three capture actions, with duplicate and
   reserved-shortcut warnings.
-- **Launch at login**: on by default; macOS may require approval in System
-  Settings › General › Login Items, and the app must stay in `/Applications`.
+- **Launch at login**: off by default. Turning it on registers the app through
+  `SMAppService` and adds it to System Settings › General › Login Items. macOS
+  may require approval there before the app actually launches; when it does,
+  Settings shows an approval hint with an **Open Login Items** button, and the
+  app must stay in `/Applications`.
 
 ## History
 
@@ -93,10 +96,10 @@ History is stored at `~/Library/Application Support/Screenshots/History` as a
 `<uuid>.png` plus a `<uuid>.json` sidecar per entry. The newest 200 entries are
 kept; older entries and their files are pruned.
 
-Each card offers Copy, Paste, Edit, Delete and Save As… on hover and in the
-context menu. **Clear History…** deletes everything after a confirmation. Paste
-requires Accessibility access and a recorded previous app; otherwise it falls
-back to copying.
+Hovering a card shows Copy, Paste, Edit and Delete over the thumbnail; **Save
+As…** is only in the card's context menu. **Clear History…** deletes everything
+after a confirmation. Paste requires Accessibility access and a recorded
+previous app; otherwise it falls back to copying.
 
 ## Uninstall
 
@@ -109,7 +112,8 @@ back to copying.
 
 ## Manual QA checklist
 
-- [ ] First launch: menu bar icon appears, no Dock icon, Quit exits.
+- [ ] First launch: menu bar icon appears, no Dock icon, the one-time ⇧⌘3
+      conflict notice appears, Quit exits.
 - [ ] Capture Screen, Area and Window from the menu and shortcuts; Esc cancels
       area and window selection.
 - [ ] Window backgrounds: Transparent, Solid colour and Trim all render
@@ -124,7 +128,9 @@ back to copying.
       200-entry prune.
 - [ ] Hotkeys fire from another app, rebinding applies immediately, and the
       ⇧⌘3 conflict notice appears once.
-- [ ] Launch at login toggles and reports approval state.
+- [ ] Launch at login is off by default, toggles, and needs the app in
+      `/Applications`; when macOS requires approval, the hint and **Open Login
+      Items** button appear.
 - [ ] Light and dark appearance, multiple displays and Retina scaling.
 
 ## Known limitations
