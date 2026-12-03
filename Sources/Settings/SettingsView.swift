@@ -10,6 +10,10 @@ struct SettingsView: View {
     let hotkeyManager: HotkeyManager?
     let chooseDirectory: () -> Void
 
+    /// Refreshed on appear and on every template change, so the preview does
+    /// not read `Date()` while the body is evaluated.
+    @State private var previewDate = Date()
+
     /// Tokens the filename field can append (spec §6).
     private static let filenameTokens = [
         "{yyyy}", "{MM}", "{dd}", "{HH}", "{mm}", "{ss}", "{kind}",
@@ -84,9 +88,11 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
 
-            Text("Screenshots must stay in /Applications to launch at login.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if Self.showsApplicationsFootnote(status: loginItem.status) {
+                Text("Screenshots must stay in /Applications to launch at login.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -141,7 +147,10 @@ struct SettingsView: View {
             ) {
                 ForEach(Self.filenameTokens, id: \.self) { token in
                     Button(token) {
-                        settings.filenameTemplate += token
+                        settings.filenameTemplate = Self.insertingToken(
+                            token,
+                            into: settings.filenameTemplate
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -150,7 +159,7 @@ struct SettingsView: View {
             }
 
             LabeledContent("Preview") {
-                Text(Self.filenamePreview(template: settings.filenameTemplate, date: Date()))
+                Text(Self.filenamePreview(template: settings.filenameTemplate, date: previewDate))
                     .font(.callout.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -174,6 +183,8 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .onAppear { previewDate = Date() }
+        .onChange(of: settings.filenameTemplate) { _, _ in previewDate = Date() }
     }
 
     // MARK: - Shortcuts
@@ -209,6 +220,14 @@ struct SettingsView: View {
                 }
             }
 
+            if let unavailable = Self.shortcutsUnavailableText(
+                handlerError: hotkeyManager?.handlerError
+            ) {
+                Text(unavailable)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
             Text("macOS also owns ⇧⌘3; if Capture Window does not work, rebind it here.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -218,8 +237,7 @@ struct SettingsView: View {
     private func warning(for kind: CaptureKind) -> String? {
         Self.shortcutWarning(
             validation: hotkeyManager?.validationErrors[kind],
-            registrationError: hotkeyManager?.registrationErrors[kind],
-            handlerFailed: hotkeyManager?.handlerError != nil
+            registrationError: hotkeyManager?.registrationErrors[kind]
         )
     }
 
@@ -248,20 +266,43 @@ struct SettingsView: View {
     }
 
     /// The warning shown under a shortcut row. A validation message wins over a
-    /// Carbon failure, because it is the actionable cause; `handlerFailed`
-    /// covers a shared Carbon handler that never installed.
+    /// Carbon failure, because it is the actionable cause.
     static func shortcutWarning(
         validation: HotkeyConfig.HotkeyValidation?,
-        registrationError: OSStatus?,
-        handlerFailed: Bool
+        registrationError: OSStatus?
     ) -> String? {
         if let validation, let message = HotkeyRecorderView.message(for: validation) {
             return message
         }
-        if registrationError != nil || handlerFailed {
+        if registrationError != nil {
             return "This shortcut is already in use by macOS or another app."
         }
         return nil
+    }
+
+    /// The one section-level caption shown when the shared Carbon handler never
+    /// installed: no row warning can diagnose that, so it is reported once.
+    static func shortcutsUnavailableText(handlerError: OSStatus?) -> String? {
+        guard handlerError != nil else { return nil }
+        return "Keyboard shortcuts are unavailable on this Mac. Quit and reopen Screenshots, or try again."
+    }
+
+    /// The static `/Applications` footnote is redundant while the login item
+    /// status already explains why it cannot be managed.
+    static func showsApplicationsFootnote(status: LoginItemStatus) -> Bool {
+        if case .unavailable = status {
+            return false
+        }
+        return true
+    }
+
+    /// Appends `token`, adding one separating space when the template is
+    /// non-empty and does not already end with one.
+    static func insertingToken(_ token: String, into template: String) -> String {
+        guard !template.isEmpty, !template.hasSuffix(" ") else {
+            return template + token
+        }
+        return template + " " + token
     }
 
     /// "version (build)" from an info dictionary, with the project's version

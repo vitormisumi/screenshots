@@ -71,14 +71,26 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Restores the autosaved frame, or centres on the mouse screen the first
-    /// time there is none. Later shows keep the user's position.
+    /// time there is none or the restored frame is off every screen. Later
+    /// shows keep the user's position.
     private func positionWindowIfNeeded() {
         guard !hasPositionedWindow, let window else { return }
         hasPositionedWindow = true
-        if !window.setFrameUsingName(Self.frameAutosaveName) {
+        let restored = window.setFrameUsingName(Self.frameAutosaveName)
+        if !restored
+            || !Self.frameIntersectsAnyScreen(
+                window.frame,
+                screenFrames: NSScreen.screens.map(\.visibleFrame)
+            ) {
             window.centerOnMouseScreen()
         }
         window.setFrameAutosaveName(Self.frameAutosaveName)
+    }
+
+    /// Whether `frame` overlaps at least one visible screen area. A frame left
+    /// on a disconnected display intersects none and must not reopen off-screen.
+    static func frameIntersectsAnyScreen(_ frame: NSRect, screenFrames: [NSRect]) -> Bool {
+        screenFrames.contains { $0.intersects(frame) }
     }
 
     // MARK: - Folder picker
@@ -96,9 +108,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.directoryURL = settings.saveDirectory
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                self?.settings.saveDirectory = url
-            }
+            // NSOpenPanel completions already run on the main thread.
+            self?.settings.saveDirectory = url
         }
     }
 }

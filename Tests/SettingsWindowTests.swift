@@ -78,10 +78,10 @@ final class SettingsWindowTests: XCTestCase {
 
     func testShortcutWarningIsNilWithoutAnyFailure() {
         XCTAssertNil(
-            SettingsView.shortcutWarning(validation: nil, registrationError: nil, handlerFailed: false)
+            SettingsView.shortcutWarning(validation: nil, registrationError: nil)
         )
         XCTAssertNil(
-            SettingsView.shortcutWarning(validation: .valid, registrationError: nil, handlerFailed: false)
+            SettingsView.shortcutWarning(validation: .valid, registrationError: nil)
         )
     }
 
@@ -98,8 +98,7 @@ final class SettingsWindowTests: XCTestCase {
             XCTAssertEqual(
                 SettingsView.shortcutWarning(
                     validation: validation,
-                    registrationError: nil,
-                    handlerFailed: false
+                    registrationError: nil
                 ),
                 expected,
                 "\(validation) has its own message"
@@ -107,22 +106,13 @@ final class SettingsWindowTests: XCTestCase {
         }
     }
 
-    func testShortcutWarningExplainsCarbonRegistrationAndHandlerFailures() {
+    func testShortcutWarningExplainsCarbonRegistrationFailures() {
         let carbon: OSStatus = -9868
 
         XCTAssertEqual(
             SettingsView.shortcutWarning(
                 validation: nil,
-                registrationError: carbon,
-                handlerFailed: false
-            ),
-            "This shortcut is already in use by macOS or another app."
-        )
-        XCTAssertEqual(
-            SettingsView.shortcutWarning(
-                validation: nil,
-                registrationError: nil,
-                handlerFailed: true
+                registrationError: carbon
             ),
             "This shortcut is already in use by macOS or another app."
         )
@@ -132,10 +122,56 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(
             SettingsView.shortcutWarning(
                 validation: .duplicate,
-                registrationError: -9868,
-                handlerFailed: true
+                registrationError: -9868
             ),
             "Already used by another capture"
+        )
+    }
+
+    func testHandlerFailureProducesTheSectionCaptionInsteadOfAConflictWarning() {
+        XCTAssertEqual(
+            SettingsView.shortcutsUnavailableText(handlerError: -50),
+            "Keyboard shortcuts are unavailable on this Mac. Quit and reopen Screenshots, or try again."
+        )
+        XCTAssertNil(SettingsView.shortcutsUnavailableText(handlerError: nil))
+    }
+
+    // MARK: - Login item footnote
+
+    func testApplicationsFootnoteIsHiddenOnlyWhenTheLoginItemIsUnavailable() {
+        XCTAssertTrue(SettingsView.showsApplicationsFootnote(status: .enabled))
+        XCTAssertTrue(SettingsView.showsApplicationsFootnote(status: .disabled))
+        XCTAssertTrue(SettingsView.showsApplicationsFootnote(status: .requiresApproval))
+        XCTAssertFalse(SettingsView.showsApplicationsFootnote(status: .unavailable("reason")))
+    }
+
+    // MARK: - Filename tokens
+
+    func testInsertingATokenSeparatesItFromAnExistingToken() {
+        XCTAssertEqual(
+            SettingsView.insertingToken("{kind}", into: "Shot {ss}"),
+            "Shot {ss} {kind}"
+        )
+        XCTAssertEqual(SettingsView.insertingToken("{ss}", into: ""), "{ss}")
+        XCTAssertEqual(SettingsView.insertingToken("{ss}", into: "Shot "), "Shot {ss}")
+    }
+
+    // MARK: - Restored frame
+
+    func testRestoredFrameOffEveryScreenIsDetected() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        XCTAssertTrue(
+            SettingsWindowController.frameIntersectsAnyScreen(
+                NSRect(x: 100, y: 100, width: 560, height: 680),
+                screenFrames: [screen]
+            )
+        )
+        XCTAssertFalse(
+            SettingsWindowController.frameIntersectsAnyScreen(
+                NSRect(x: 3000, y: 2000, width: 560, height: 680),
+                screenFrames: [screen]
+            )
         )
     }
 
