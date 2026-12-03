@@ -1,8 +1,9 @@
 #!/usr/bin/env swift
 //
 // make-icon.swift
-// Renders the placeholder macOS AppIcon into the asset catalog: a dark rounded
-// square, a white viewfinder and accent crop marks. Run with `make icon`.
+// Renders the final macOS AppIcon into the asset catalog: a dark rounded square,
+// a white viewfinder with a centre lens, and blue accent crop marks. Writes all
+// ten slots (16–1024 px). Run with `make icon`.
 //
 
 import AppKit
