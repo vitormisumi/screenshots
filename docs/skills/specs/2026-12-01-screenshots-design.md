@@ -58,6 +58,12 @@ cross-display area selection, App Store distribution, localization, a Dock icon.
   - Quit Screenshots — `⌘Q`
 - Menu items show shortcut glyphs via `NSMenuItem.keyEquivalent`; the coordinator
   guards against double firing when the app is active.
+- An application main menu is installed at launch so the menu bar is usable
+  while a window is frontmost: App (About, Settings… ⌘,, Services, Hide, Quit),
+  File (Close Window ⌘W), Edit (standard undo/redo, cut, copy, paste, delete and
+  select all), Window (Minimize ⌘M, Zoom, History… ⌘Y, Bring All to Front). The
+  status menu remains the entry point from other apps, and the capture shortcuts
+  stay global.
 - One `HUDPanel` (non-activating, `.floating`, bottom-center of the mouse
   screen) shows "Copied", "Saved to …" or an error for 1.4 s.
 - Windows: `EditorWindow` (one per capture), `HistoryWindow` (singleton),
