@@ -156,6 +156,27 @@ extension HotkeyConfig {
         modifiers & Self.allowedModifiers
     }
 
+    /// The Carbon modifier bits for an AppKit event's flags. Caps lock, the
+    /// numeric pad, function and help are not bindable and are dropped.
+    static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
+        var modifiers: UInt32 = 0
+        if flags.contains(.command) { modifiers |= command }
+        if flags.contains(.shift) { modifiers |= shift }
+        if flags.contains(.option) { modifiers |= option }
+        if flags.contains(.control) { modifiers |= control }
+        return modifiers
+    }
+
+    /// The macOS glyphs for an event's modifiers, in `⌃⌥⇧⌘` order.
+    static func modifierGlyphs(from flags: NSEvent.ModifierFlags) -> String {
+        var result = ""
+        if flags.contains(.control) { result += "⌃" }
+        if flags.contains(.option) { result += "⌥" }
+        if flags.contains(.shift) { result += "⇧" }
+        if flags.contains(.command) { result += "⌘" }
+        return result
+    }
+
     /// A bindable key with a supported modifier set and at least one of ⌘/⌥/⌃.
     var isValid: Bool {
         Self.keys[keyCode] != nil
