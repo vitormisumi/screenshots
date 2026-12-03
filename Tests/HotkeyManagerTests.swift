@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import XCTest
 
 @testable import Screenshots
@@ -35,6 +36,47 @@ final class HotkeyManagerTests: XCTestCase {
     func testKindRejectsUnknownIDs() {
         XCTAssertNil(HotkeyManager.kind(forHotkeyID: 0))
         XCTAssertNil(HotkeyManager.kind(forHotkeyID: 4))
+    }
+
+    func testIdForKindIsTheRegisteredLiteral() {
+        XCTAssertEqual(HotkeyManager.id(for: .screen), 1)
+        XCTAssertEqual(HotkeyManager.id(for: .area), 2)
+        XCTAssertEqual(HotkeyManager.id(for: .window), 3)
+    }
+
+    func testIdAndKindRoundTripForEveryCaptureKind() {
+        for kind in CaptureKind.allCases {
+            XCTAssertEqual(
+                HotkeyManager.kind(forHotkeyID: HotkeyManager.id(for: kind)),
+                kind,
+                "round trip failed for \(kind)"
+            )
+        }
+    }
+
+    // MARK: - Handler install result
+
+    func testHandlerErrorIsNilForSuccess() {
+        XCTAssertNil(HotkeyManager.handlerError(for: noErr))
+    }
+
+    func testHandlerErrorKeepsAFailureStatus() {
+        XCTAssertEqual(HotkeyManager.handlerError(for: -50), -50)
+    }
+
+    // MARK: - Rebinding gate
+
+    func testRebindGateIsClosedUntilRegistered() {
+        let store = SettingsStore(defaults: defaults)
+        let manager = HotkeyManager(settings: store) { _ in }
+
+        XCTAssertFalse(manager.shouldRebindOnSettingsChange)
+    }
+
+    // MARK: - Test host
+
+    func testRunningTestsIsDetectedInTheTestHost() {
+        XCTAssertTrue(AppEnvironment.isRunningTests)
     }
 
     // MARK: - Conflict notice

@@ -46,21 +46,19 @@ private func hotkeyEventCallback(
 /// hotkeys both enter `CaptureCoordinator`, whose `isCapturing` guard dedupes
 /// overlapping requests.
 @MainActor
+@Observable
 final class HotkeyManager {
     typealias HotkeyValidation = HotkeyConfig.HotkeyValidation
 
-    private static let ids: [CaptureKind: UInt32] = [
-        .screen: 1,
-        .area: 2,
-        .window: 3,
-    ]
+    @ObservationIgnored private let settings: SettingsStore
+    @ObservationIgnored private let onTrigger: (CaptureKind) -> Void
 
-    private let settings: SettingsStore
-    private let onTrigger: (CaptureKind) -> Void
-
-    private var handlerRef: EventHandlerRef?
-    private var hotkeyRefs: [CaptureKind: EventHotKeyRef] = [:]
-    private var isObservingSettings = false
+    @ObservationIgnored private var handlerRef: EventHandlerRef?
+    @ObservationIgnored private var hotkeyRefs: [CaptureKind: EventHotKeyRef] = [:]
+    @ObservationIgnored private var isObservingSettings = false
+    /// Whether `register()` currently owns the bindings. `unregister()` closes
+    /// this gate so the observation that stays armed cannot silently rebind.
+    @ObservationIgnored private var isRegistered = false
 
     /// Carbon failures keyed by kind; a successful registration clears the
     /// kind's entry.
@@ -90,22 +88,32 @@ final class HotkeyManager {
     /// following settings changes. Calling it again does not duplicate either
     /// the handler or its observation.
     func register() {
+        isRegistered = true
         installHandlerIfNeeded()
         registerHotkeys()
         installObservationIfNeeded()
     }
 
     /// Unbinds and rebinds every shortcut after settings change, keeping the
-    /// existing event handler.
+    /// existing event handler. Does nothing once `unregister()` closed the gate.
     func reregister() {
+        guard isRegistered else { return }
         installHandlerIfNeeded()
         registerHotkeys()
     }
 
-    /// Releases every hot key and the event handler.
+    /// Releases every hot key and the event handler. The settings observation
+    /// stays installed but its rebind gate is closed.
     func unregister() {
+        isRegistered = false
         removeHandler()
         unregisterHotkeys()
+    }
+
+    /// Whether a settings change would still rebind. `unregister()` closes the
+    /// gate even though the observation remains armed.
+    var shouldRebindOnSettingsChange: Bool {
+        isRegistered
     }
 
     // MARK: - Carbon
@@ -126,10 +134,16 @@ final class HotkeyManager {
             Unmanaged.passUnretained(self).toOpaque(),
             &handler
         )
-        handlerError = status
+        handlerError = Self.handlerError(for: status)
         if status == noErr {
             handlerRef = handler
         }
+    }
+
+    /// The handler error to record for an `InstallEventHandler` result: `nil`
+    /// on success, the status otherwise.
+    static func handlerError(for status: OSStatus) -> OSStatus? {
+        status == noErr ? nil : status
     }
 
     private func removeHandler() {
@@ -143,6 +157,9 @@ final class HotkeyManager {
     /// Replaces every registration. Validation runs first so invalid,
     /// duplicate or reserved bindings never reach Carbon.
     private func registerHotkeys() {
+        // Without the event handler no hot key could ever fire. The error stays
+        // recorded so `reregister()` retries the install on the next attempt.
+        guard handlerError == nil else { return }
         unregisterHotkeys()
 
         let configs = settings.hotkeyConfigs
@@ -213,7 +230,7 @@ final class HotkeyManager {
         onTrigger(kind)
     }
 
-    private static func id(for kind: CaptureKind) -> UInt32 {
+    static func id(for kind: CaptureKind) -> UInt32 {
         switch kind {
         case .screen: return 1
         case .area: return 2

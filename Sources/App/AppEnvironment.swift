@@ -54,6 +54,13 @@ final class AppEnvironment {
         tracker.start()
     }
 
+    /// `true` while the unit-test bundle hosts this app. The test host runs the
+    /// real launch path, so global hotkey registration and the modal conflict
+    /// notice stay off there; a real launch is unaffected.
+    static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     /// `~/Library/Application Support/Screenshots/History`, with a home-based
     /// fallback for the rare case the URL lookup comes back empty.
     private static func defaultHistoryDirectory() -> URL {
@@ -76,7 +83,10 @@ final class AppEnvironment {
                 }
             }
         }
-        hotkeyManager?.register()
+        // The test host would otherwise claim ⇧⌘1/2/3 on every test run.
+        if !Self.isRunningTests {
+            hotkeyManager?.register()
+        }
 
         let statusItemController = StatusItemController(settings: settings)
         statusItemController.onCaptureScreen = { [weak self] in
@@ -98,7 +108,7 @@ final class AppEnvironment {
         // the next main-queue turn. The unit-test host launches this app too; a
         // modal launch alert would keep the test host from terminating, so the
         // notice is only scheduled for a real launch.
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if !Self.isRunningTests {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 MainActor.assumeIsolated {
