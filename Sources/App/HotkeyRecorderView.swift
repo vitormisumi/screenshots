@@ -21,6 +21,11 @@ private let hotkeyRecorderRecordingStarted = Notification.Name(
 struct HotkeyRecorderView: View {
     var config: HotkeyConfig
     var defaultConfig: HotkeyConfig
+    /// `validate` and `onChange` must capture stable state (the settings
+    /// store), not a value that changes underneath the view: the recorder
+    /// copies them only on appearance and when `config`/`defaultConfig`
+    /// change, so a closure over a transient value would go stale while
+    /// recording.
     var validate: (HotkeyConfig) -> HotkeyConfig.HotkeyValidation
     var onChange: (HotkeyConfig) -> Void
 
@@ -37,7 +42,6 @@ struct HotkeyRecorderView: View {
         self.validate = validate
         self.onChange = onChange
         let controller = HotkeyRecorderController()
-        controller.config = config
         controller.defaultConfig = defaultConfig
         controller.validate = validate
         controller.onChange = onChange
@@ -104,7 +108,6 @@ struct HotkeyRecorderView: View {
     }
 
     private func configure() {
-        controller.config = config
         controller.defaultConfig = defaultConfig
         controller.validate = validate
         controller.onChange = onChange
@@ -120,9 +123,14 @@ struct HotkeyRecorderView: View {
 
     // MARK: - Pure decision table
 
+    /// Delete is only honored while the default is currently valid: restoring
+    /// a default another capture kind has since taken (or a reserved shortcut)
+    /// would leave two rows identical and one failing Carbon registration, so
+    /// that case is rejected and recording stays active with the message.
     static func decision(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
+        defaultConfig: HotkeyConfig,
         validate: (HotkeyConfig) -> HotkeyConfig.HotkeyValidation
     ) -> HotkeyRecorderDecision {
         if keyCode == 53 { return .cancel }
@@ -130,7 +138,8 @@ struct HotkeyRecorderView: View {
         let modifiers = HotkeyConfig.carbonModifiers(from: modifierFlags)
         let deleting = keyCode == 51 || keyCode == 117
         if deleting, modifiers & HotkeyConfig.activatingModifiers == 0 {
-            return .restoreDefault
+            let validation = validate(defaultConfig)
+            return validation == .valid ? .restoreDefault : .reject(validation)
         }
 
         // Modifier keys arrive through `flagsChanged`; a key-down for one is
@@ -168,7 +177,6 @@ private final class HotkeyRecorderController: ObservableObject {
     @Published private(set) var liveModifiers: NSEvent.ModifierFlags = []
     @Published private(set) var rejection: HotkeyConfig.HotkeyValidation?
 
-    var config = HotkeyConfig.screenDefault
     var defaultConfig = HotkeyConfig.screenDefault
     var validate: (HotkeyConfig) -> HotkeyConfig.HotkeyValidation = { _ in .valid }
     var onChange: (HotkeyConfig) -> Void = { _ in }
@@ -244,6 +252,7 @@ private final class HotkeyRecorderController: ObservableObject {
         let decision = HotkeyRecorderView.decision(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
+            defaultConfig: defaultConfig,
             validate: validate
         )
         apply(decision)

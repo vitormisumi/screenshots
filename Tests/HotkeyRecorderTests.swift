@@ -5,6 +5,7 @@ import XCTest
 
 /// The recorder's pure decision table and the `NSEvent` → Carbon/glyph
 /// conversions. The view's focus and monitor plumbing is manual.
+@MainActor
 final class HotkeyRecorderTests: XCTestCase {
     private typealias Validation = HotkeyConfig.HotkeyValidation
 
@@ -24,9 +25,14 @@ final class HotkeyRecorderTests: XCTestCase {
     private func decide(
         _ keyCode: UInt16,
         _ flags: NSEvent.ModifierFlags,
+        defaultConfig: HotkeyConfig = HotkeyConfig.screenDefault,
         validation: Validation = .valid
     ) -> HotkeyRecorderDecision {
-        HotkeyRecorderView.decision(keyCode: keyCode, modifierFlags: flags) { _ in validation }
+        HotkeyRecorderView.decision(
+            keyCode: keyCode,
+            modifierFlags: flags,
+            defaultConfig: defaultConfig
+        ) { _ in validation }
     }
 
     // MARK: - Carbon modifier conversion
@@ -96,7 +102,8 @@ final class HotkeyRecorderTests: XCTestCase {
     func testEscapeCancelsAndDoesNotValidate() {
         let decision = HotkeyRecorderView.decision(
             keyCode: 53,
-            modifierFlags: [.command]
+            modifierFlags: [.command],
+            defaultConfig: HotkeyConfig.screenDefault
         ) { _ in
             XCTFail("Esc must not reach validation")
             return .valid
@@ -105,16 +112,23 @@ final class HotkeyRecorderTests: XCTestCase {
         XCTAssertEqual(decision, .cancel)
     }
 
-    func testPlainDeleteRestoresTheDefaultAndDoesNotValidate() {
+    func testPlainDeleteRestoresAValidDefault() {
+        var validated: HotkeyConfig?
         let decision = HotkeyRecorderView.decision(
             keyCode: 51,
-            modifierFlags: []
-        ) { _ in
-            XCTFail("Delete without ⌘/⌥/⌃ must not reach validation")
+            modifierFlags: [],
+            defaultConfig: config(18, 768)
+        ) { candidate in
+            validated = candidate
             return .valid
         }
 
         XCTAssertEqual(decision, .restoreDefault)
+        XCTAssertEqual(
+            validated,
+            config(18, 768),
+            "Delete validates the default it is about to restore"
+        )
     }
 
     func testForwardDeleteRestoresTheDefault() {
@@ -129,11 +143,33 @@ final class HotkeyRecorderTests: XCTestCase {
         )
     }
 
+    func testDeleteRestoresTheDefaultWhenItIsFree() {
+        XCTAssertEqual(
+            decide(51, [], defaultConfig: config(18, 768)),
+            .restoreDefault
+        )
+    }
+
+    func testDeleteRejectsWhenAnotherKindUsesTheDefault() {
+        XCTAssertEqual(
+            decide(51, [], defaultConfig: config(18, 768), validation: .duplicate),
+            .reject(.duplicate)
+        )
+    }
+
+    func testDeleteRejectsWhenTheDefaultIsReserved() {
+        XCTAssertEqual(
+            decide(51, [], defaultConfig: config(12), validation: .reserved),
+            .reject(.reserved)
+        )
+    }
+
     func testCommandDeleteIsANormalCandidate() {
         var validated: HotkeyConfig?
         let decision = HotkeyRecorderView.decision(
             keyCode: 51,
-            modifierFlags: [.command]
+            modifierFlags: [.command],
+            defaultConfig: HotkeyConfig.screenDefault
         ) { candidate in
             validated = candidate
             return .valid
@@ -149,7 +185,8 @@ final class HotkeyRecorderTests: XCTestCase {
         var validated: HotkeyConfig?
         let decision = HotkeyRecorderView.decision(
             keyCode: 18,
-            modifierFlags: [.command, .shift]
+            modifierFlags: [.command, .shift],
+            defaultConfig: HotkeyConfig.screenDefault
         ) { candidate in
             validated = candidate
             return .valid
@@ -169,7 +206,8 @@ final class HotkeyRecorderTests: XCTestCase {
     func testNoModifierRejectsMissingModifier() {
         let decision = HotkeyRecorderView.decision(
             keyCode: 0,
-            modifierFlags: []
+            modifierFlags: [],
+            defaultConfig: HotkeyConfig.screenDefault
         ) { _ in
             XCTFail("a missing modifier is rejected before validation")
             return .valid
