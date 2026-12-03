@@ -1608,6 +1608,12 @@ final class AnnotationTests: XCTestCase {
         XCTAssertNil(EditorView.preferredOptionKind(selected: nil, tool: nil))
     }
 
+    func testOptionSlidersSpeakTheirUnits() {
+        XCTAssertEqual(EditorView.spokenOptionValue("24", unit: "points"), "24 points")
+        XCTAssertEqual(EditorView.spokenOptionValue("8", unit: "pixels"), "8 pixels")
+        XCTAssertEqual(EditorView.spokenOptionValue("1.5", unit: "times"), "1.5 times")
+    }
+
     func testTextSizeChangeNotifiesAnOpenInlineEditor() throws {
         let state = try makeState()
         let text = Annotation(kind: .text, points: [.zero], fontSize: 48, text: "Hi")

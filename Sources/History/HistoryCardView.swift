@@ -31,6 +31,7 @@ struct HistoryCardView: View {
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.accessibilityDescription(for: entry))
+        .accessibilityHint(Self.deleteAccessibilityHint)
         .accessibilityAction(named: Text("Copy"), onCopy)
         .accessibilityAction(named: Text("Paste"), onPaste)
         .accessibilityAction(named: Text("Edit"), onEdit)
@@ -106,12 +107,17 @@ struct HistoryCardView: View {
         .accessibilityLabel(help)
     }
 
+    /// Spoken when the card is focused, so the immediate Delete action is not
+    /// a surprise. The visible metadata keeps the multiplication sign.
+    static let deleteAccessibilityHint =
+        "Delete removes this capture immediately, without confirmation."
+
     /// What VoiceOver reads for the whole card. The visible metadata is part of
     /// it because the card ignores its children; an edited capture says so.
     static func accessibilityDescription(for entry: HistoryEntry) -> String {
         var description = "\(FilenameTemplate.kindName(for: entry.kind)) capture, "
             + entry.createdAt.formatted(date: .abbreviated, time: .shortened)
-            + ", \(entry.pixelWidth) × \(entry.pixelHeight) pixels"
+            + ", \(entry.pixelWidth) by \(entry.pixelHeight) pixels"
         if entry.editedAt != nil {
             description += ", Edited"
         }

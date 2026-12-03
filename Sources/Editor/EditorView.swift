@@ -186,6 +186,7 @@ struct EditorView: View {
                 value: textSizeBinding,
                 range: 12...240,
                 label: "\(Int(state.textSize))",
+                spokenValue: Self.spokenOptionValue("\(Int(state.textSize))", unit: "points"),
                 help: "Text size"
             )
         case .counter?:
@@ -194,6 +195,7 @@ struct EditorView: View {
                 value: counterSizeBinding,
                 range: 24...96,
                 label: "\(Int(state.counterSize))",
+                spokenValue: Self.spokenOptionValue("\(Int(state.counterSize))", unit: "points"),
                 help: "Counter size"
             )
         case .blur?:
@@ -202,6 +204,7 @@ struct EditorView: View {
                 value: blurBinding,
                 range: 4...40,
                 label: "\(Int(state.blurRadius))",
+                spokenValue: Self.spokenOptionValue("\(Int(state.blurRadius))", unit: "pixels"),
                 help: "Blur radius"
             )
         case .zoom?, .magnifier?:
@@ -210,6 +213,10 @@ struct EditorView: View {
                 value: zoomBinding,
                 range: 1.5...4.0,
                 label: String(format: "%.1f×", state.zoomFactor),
+                spokenValue: Self.spokenOptionValue(
+                    String(format: "%.1f", state.zoomFactor),
+                    unit: "times"
+                ),
                 help: "Zoom factor"
             )
         case .spotlight?:
@@ -227,11 +234,18 @@ struct EditorView: View {
         }
     }
 
+    /// The accessibility value for a tool option: the visible value plus its
+    /// unit, e.g. "24 points" or "1.5 times".
+    static func spokenOptionValue(_ value: String, unit: String) -> String {
+        "\(value) \(unit)"
+    }
+
     private func optionSlider(
         symbol: String,
         value: Binding<Double>,
         range: ClosedRange<Double>,
         label: String,
+        spokenValue: String? = nil,
         help: String
     ) -> some View {
         HStack(spacing: 6) {
@@ -242,7 +256,7 @@ struct EditorView: View {
             Slider(value: value, in: range)
                 .frame(width: 96)
                 .accessibilityLabel(help)
-                .accessibilityValue(label)
+                .accessibilityValue(spokenValue ?? label)
             Text(label)
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.secondary)

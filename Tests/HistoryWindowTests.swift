@@ -374,8 +374,12 @@ final class HistoryWindowTests: XCTestCase {
                 "\(kind) carries the capture date in \(description)"
             )
             XCTAssertTrue(
-                description.contains("800 × 600 pixels"),
-                "\(kind) carries the pixel size in \(description)"
+                description.contains("800 by 600 pixels"),
+                "\(kind) carries the spoken pixel size in \(description)"
+            )
+            XCTAssertFalse(
+                description.contains("×"),
+                "\(kind) speaks dimensions instead of the multiplication sign in \(description)"
             )
         }
     }
@@ -404,6 +408,13 @@ final class HistoryWindowTests: XCTestCase {
         XCTAssertTrue(
             editedDescription.hasSuffix(", Edited"),
             "editing is called out: \(editedDescription)"
+        )
+    }
+
+    func testDeleteAccessibilityHintWarnsThatDeletionSkipsConfirmation() {
+        XCTAssertEqual(
+            HistoryCardView.deleteAccessibilityHint,
+            "Delete removes this capture immediately, without confirmation."
         )
     }
 
