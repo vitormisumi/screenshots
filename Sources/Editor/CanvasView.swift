@@ -1,5 +1,12 @@
 import AppKit
 
+/// `NSEvent` is not `Sendable`. Local event monitors only ever run on the main
+/// thread, so the box lets the event cross the `assumeIsolated` boundary
+/// without a global `NSEvent` conformance.
+fileprivate struct KeyEventBox: @unchecked Sendable {
+    let event: NSEvent
+}
+
 /// Arrow-key repeat bookkeeping: a direction change, a non-repeat press or a
 /// burst reset returns the repeat count to zero.
 struct NudgeBurst {
@@ -1116,9 +1123,11 @@ final class CanvasView: NSView {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            return MainActor.assumeIsolated {
-                self.handleMonitoredKeyDown(event)
+            let box = KeyEventBox(event: event)
+            let handled = MainActor.assumeIsolated {
+                self.handleMonitoredKeyDown(box.event) == nil
             }
+            return handled ? nil : event
         }
     }
 
