@@ -347,7 +347,81 @@ final class HistoryWindowTests: XCTestCase {
         XCTAssertEqual(controller.window?.isReleasedWhenClosed, false)
     }
 
+    // MARK: - Accessibility description
+
+    func testAccessibilityDescriptionNamesTheKindDateAndPixelSizeForEveryKind() throws {
+        let date = try fixedDate(hour: 11, minute: 0)
+        let expectedDate = date.formatted(date: .abbreviated, time: .shortened)
+
+        for kind in CaptureKind.allCases {
+            let entry = HistoryEntry(
+                id: UUID(),
+                createdAt: date,
+                kind: kind,
+                pixelWidth: 800,
+                pixelHeight: 600,
+                editedAt: nil
+            )
+
+            let description = HistoryCardView.accessibilityDescription(for: entry)
+
+            XCTAssertTrue(
+                description.contains("\(FilenameTemplate.kindName(for: kind)) capture"),
+                "\(kind) is named in \(description)"
+            )
+            XCTAssertTrue(
+                description.contains(expectedDate),
+                "\(kind) carries the capture date in \(description)"
+            )
+            XCTAssertTrue(
+                description.contains("800 × 600 pixels"),
+                "\(kind) carries the pixel size in \(description)"
+            )
+        }
+    }
+
+    func testAccessibilityDescriptionMarksAnEditedEntry() throws {
+        let date = try fixedDate(hour: 11, minute: 0)
+        let clean = HistoryEntry(
+            id: UUID(),
+            createdAt: date,
+            kind: .screen,
+            pixelWidth: 800,
+            pixelHeight: 600,
+            editedAt: nil
+        )
+        var edited = clean
+        edited.editedAt = date.addingTimeInterval(60)
+
+        let cleanDescription = HistoryCardView.accessibilityDescription(for: clean)
+        let editedDescription = HistoryCardView.accessibilityDescription(for: edited)
+
+        XCTAssertFalse(cleanDescription.contains("Edited"))
+        XCTAssertTrue(
+            editedDescription.hasPrefix(cleanDescription),
+            "editing appends to the description: \(editedDescription)"
+        )
+        XCTAssertTrue(
+            editedDescription.hasSuffix(", Edited"),
+            "editing is called out: \(editedDescription)"
+        )
+    }
+
     // MARK: - Helpers
+
+    private func fixedDate(hour: Int, minute: Int) throws -> Date {
+        try XCTUnwrap(
+            Calendar(identifier: .gregorian).date(
+                from: DateComponents(
+                    year: 2026,
+                    month: 12,
+                    day: 3,
+                    hour: hour,
+                    minute: minute
+                )
+            )
+        )
+    }
 
     private func makeController(
         hud: @escaping (String) -> Void = { _ in },

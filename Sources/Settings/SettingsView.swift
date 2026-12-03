@@ -155,6 +155,7 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .help("Insert \(token)")
+                    .accessibilityLabel("Insert \(token)")
                 }
             }
 

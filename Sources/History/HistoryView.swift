@@ -74,6 +74,7 @@ struct HistoryView: View {
             Image(systemName: "camera.viewfinder")
                 .font(.system(size: 48, weight: .light))
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             Text("No screenshots yet")
                 .font(.title3.weight(.medium))
             Text("Captures you take appear here.")

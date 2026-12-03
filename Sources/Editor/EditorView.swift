@@ -98,6 +98,8 @@ struct EditorView: View {
                 }
                 .buttonStyle(.plain)
                 .help(tool.displayName)
+                .accessibilityLabel(tool.displayName)
+                .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
             }
         }
         .padding(.horizontal, 10)
@@ -116,10 +118,12 @@ struct EditorView: View {
                 .labelsHidden()
                 .frame(width: 28)
                 .help("Colour")
+                .accessibilityLabel("Colour")
 
             Slider(value: widthBinding, in: 1...40)
                 .frame(width: 90)
                 .help("Stroke width")
+                .accessibilityLabel("Stroke width")
 
             if hasToolOptions {
                 Divider()
@@ -217,6 +221,7 @@ struct EditorView: View {
             .labelsHidden()
             .frame(width: 128)
             .help("Spotlight shape")
+            .accessibilityLabel("Spotlight shape")
         default:
             EmptyView()
         }
@@ -233,12 +238,16 @@ struct EditorView: View {
             Image(systemName: symbol)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Slider(value: value, in: range)
                 .frame(width: 96)
+                .accessibilityLabel(help)
+                .accessibilityValue(label)
             Text(label)
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .trailing)
+                .accessibilityHidden(true)
         }
         .help(help)
     }

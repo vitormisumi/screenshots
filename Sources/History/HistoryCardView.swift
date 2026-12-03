@@ -29,6 +29,13 @@ struct HistoryCardView: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onHover { isHovering = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibilityDescription(for: entry))
+        .accessibilityAction(named: Text("Copy"), onCopy)
+        .accessibilityAction(named: Text("Paste"), onPaste)
+        .accessibilityAction(named: Text("Edit"), onEdit)
+        .accessibilityAction(named: Text("Save As…"), onSaveAs)
+        .accessibilityAction(named: Text("Delete"), onDelete)
         .contextMenu {
             Button("Copy", action: onCopy)
             Button("Paste", action: onPaste)
@@ -42,6 +49,7 @@ struct HistoryCardView: View {
     private var thumbnail: some View {
         ZStack {
             CheckerboardView()
+                .accessibilityHidden(true)
             if let image = store.thumbnail(for: entry.id) {
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -50,6 +58,7 @@ struct HistoryCardView: View {
                 Image(systemName: "photo")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity)
@@ -94,6 +103,19 @@ struct HistoryCardView: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
+    }
+
+    /// What VoiceOver reads for the whole card. The visible metadata is part of
+    /// it because the card ignores its children; an edited capture says so.
+    static func accessibilityDescription(for entry: HistoryEntry) -> String {
+        var description = "\(FilenameTemplate.kindName(for: entry.kind)) capture, "
+            + entry.createdAt.formatted(date: .abbreviated, time: .shortened)
+            + ", \(entry.pixelWidth) × \(entry.pixelHeight) pixels"
+        if entry.editedAt != nil {
+            description += ", Edited"
+        }
+        return description
     }
 
     private var metadata: some View {
