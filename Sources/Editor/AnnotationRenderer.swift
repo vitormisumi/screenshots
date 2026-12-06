@@ -190,9 +190,12 @@ enum AnnotationRenderer {
             return
         }
 
+        // Freehand paths are jagged; the smoothed copy keeps the endpoints and
+        // only affects drawing. Bounds and hit testing stay on the raw points.
+        let strokePoints = Annotation.smoothedHighlighterPoints(annotation.points)
         context.beginPath()
-        context.move(to: first)
-        for point in annotation.points.dropFirst() {
+        context.move(to: strokePoints[0])
+        for point in strokePoints.dropFirst() {
             context.addLine(to: point)
         }
         context.strokePath()

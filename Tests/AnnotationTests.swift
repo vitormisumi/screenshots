@@ -776,6 +776,101 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
+    // MARK: - Highlighter smoothing
+
+    func testSmoothedHighlighterPointsPreserveTheEndpoints() {
+        let points = [
+            CGPoint(x: 10, y: 10),
+            CGPoint(x: 60, y: 10),
+            CGPoint(x: 60, y: 60),
+            CGPoint(x: 120, y: 60),
+        ]
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+
+        XCTAssertFalse(smoothed.isEmpty)
+        XCTAssertEqual(smoothed.first, points.first, "the stroke still starts on the first point")
+        XCTAssertEqual(smoothed.last, points.last, "the stroke still ends on the last point")
+    }
+
+    func testSmoothedHighlighterPointsLeaveShortPathsUnchanged() {
+        let a = CGPoint(x: 10, y: 10)
+        let b = CGPoint(x: 60, y: 40)
+
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints([]), [])
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints([a]), [a], "a single point stays a dot")
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints([a, b]),
+            [a, b],
+            "a straight two-point stroke has no corner to round"
+        )
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints([a, b, CGPoint(x: 80, y: 10)], iterations: 0),
+            [a, b, CGPoint(x: 80, y: 10)],
+            "no iterations leaves the path alone"
+        )
+    }
+
+    func testSmoothedHighlighterPointsRoundTheCornerInward() {
+        let corner = CGPoint(x: 100, y: 0)
+        let points = [CGPoint(x: 0, y: 0), corner, CGPoint(x: 100, y: 100)]
+
+        let onePass = Annotation.smoothedHighlighterPoints(points, iterations: 1)
+        XCTAssertEqual(onePass, [
+            CGPoint(x: 0, y: 0),
+            CGPoint(x: 25, y: 0),
+            CGPoint(x: 75, y: 0),
+            CGPoint(x: 100, y: 25),
+            CGPoint(x: 100, y: 75),
+            CGPoint(x: 100, y: 100),
+        ], "each pair contributes a quarter and a three-quarter point")
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+        XCTAssertFalse(smoothed.contains(corner), "the sharp corner is rounded off")
+        let nearest = smoothed
+            .map { hypot($0.x - corner.x, $0.y - corner.y) }
+            .min() ?? 0
+        XCTAssertGreaterThan(nearest, 6, "the path cuts the corner instead of touching it")
+        for point in smoothed {
+            XCTAssertLessThanOrEqual(point.x, corner.x + 0.0001, "the stroke does not bulge right")
+            XCTAssertGreaterThanOrEqual(point.y, corner.y - 0.0001, "the stroke does not bulge up")
+        }
+    }
+
+    func testSmoothedHighlighterPointsDoubleTheCountPerPass() {
+        let three = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 1).count, 6)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 2).count, 12)
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints(three).count,
+            12,
+            "two passes are the default"
+        )
+
+        let four = three + [CGPoint(x: 20, y: 20)]
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 1).count, 8)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 2).count, 16)
+    }
+
+    func testSmoothedHighlighterPointsKeepAStraightPathStraightAndOrdered() {
+        let points = [
+            CGPoint(x: 0, y: 20),
+            CGPoint(x: 50, y: 20),
+            CGPoint(x: 100, y: 20),
+        ]
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+
+        XCTAssertEqual(smoothed.first, points.first)
+        XCTAssertEqual(smoothed.last, points.last)
+        for point in smoothed {
+            XCTAssertEqual(point.y, 20, accuracy: 0.0001, "smoothing does not bend a straight run")
+        }
+        for (first, second) in zip(smoothed, smoothed.dropFirst()) {
+            XCTAssertLessThan(first.x, second.x, "the points keep their path order")
+        }
+    }
+
     // MARK: - Task 5 tools
 
     func testTextBoundsAndHitTestUseTheBubbleGeometry() {
@@ -3629,6 +3724,33 @@ final class AnnotationTests: XCTestCase {
 
         let outside = pixel(image, x: 100, y: 140)
         XCTAssertGreaterThan(outside.b, 245)
+    }
+
+    func testHighlighterRendersTheSmoothedCorner() throws {
+        let state = try makeState(width: 200, height: 150)
+        let corner = CGPoint(x: 150, y: 120)
+        state.annotations = [Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 30, y: 120), corner, CGPoint(x: 150, y: 20)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )]
+
+        let image = state.render()
+
+        // The raw corner would be painted; the smoothed path cuts it inward by
+        // more than the stroke's half-width, so the corner pixel stays white.
+        XCTAssertGreaterThan(
+            pixel(image, x: Int(corner.x), y: Int(corner.y)).b,
+            245,
+            "the sharp corner is rounded off instead of drawn"
+        )
+        XCTAssertLessThan(
+            pixel(image, x: 90, y: 120).b,
+            220,
+            "the stroke still paints the straight run into the corner"
+        )
     }
 
     // MARK: - Helpers
