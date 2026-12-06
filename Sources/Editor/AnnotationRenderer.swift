@@ -213,7 +213,12 @@ enum AnnotationRenderer {
 
         context.saveGState()
         context.setAlpha(opacity)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        // Bound the layer to this stroke's padded bounds. A clip-to-view layer
+        // would allocate a view-sized offscreen buffer on every repaint.
+        context.beginTransparencyLayer(
+            in: annotation.bounds.insetBy(dx: -2, dy: -2),
+            auxiliaryInfo: nil
+        )
         defer {
             context.endTransparencyLayer()
             context.restoreGState()
