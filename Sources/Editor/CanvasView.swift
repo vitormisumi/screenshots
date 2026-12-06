@@ -284,7 +284,8 @@ final class CanvasView: NSView {
         AnnotationRenderer.draw(
             Self.annotationsToDraw(state.annotations, editingID: editingTextID),
             in: context,
-            image: state.image
+            image: state.image,
+            liveAnnotationID: currentAnnotationID
         )
         drawSelection(
             in: context,
@@ -824,10 +825,8 @@ final class CanvasView: NSView {
         var updated = annotation
 
         if annotation.kind == .highlighter {
-            if let last = annotation.points.last,
-               hypot(point.x - last.x, point.y - last.y) < 1 {
-                return
-            }
+            guard Self.shouldAppendHighlighterPoint(last: annotation.points.last, next: point)
+            else { return }
             updated.points.append(point)
         } else if annotation.kind == .magnifier {
             // The drag rect defines the source circle: the midpoint is its
@@ -869,6 +868,19 @@ final class CanvasView: NSView {
     /// circle; the fallback is the default 160 px lens.
     static func shouldUseDefaultMagnifierRect(for bounds: CGRect) -> Bool {
         min(bounds.width, bounds.height) < 4
+    }
+
+    /// Minimum spacing, in image pixels, between captured highlighter points.
+    /// Four-pass smoothing expands each input point 16×, so decimating the raw
+    /// input keeps long gestures within the frame budget; bounds and hit
+    /// testing still use the raw points.
+    static let highlighterMinimumPointSpacing: CGFloat = 2
+
+    /// Whether a captured highlighter point is far enough from the last one to
+    /// be kept. The first point is always kept.
+    static func shouldAppendHighlighterPoint(last: CGPoint?, next: CGPoint) -> Bool {
+        guard let last else { return true }
+        return hypot(next.x - last.x, next.y - last.y) >= highlighterMinimumPointSpacing
     }
 
     /// Finalizes the in-progress drawing. Returns the kind of the annotation

@@ -469,7 +469,7 @@ final class AnnotationTests: XCTestCase {
 
         XCTAssertEqual(state.annotations[0].color, custom)
         XCTAssertEqual(state.annotations[0].lineWidth, 6)
-        XCTAssertEqual(state.width, 6, "a custom width survives the tool switch")
+        XCTAssertEqual(state.width, 8, "a custom width below the highlighter range clamps up")
     }
 
     func testNudgeBurstTracksDirectionAndRepeats() {
@@ -642,6 +642,301 @@ final class AnnotationTests: XCTestCase {
         state.tool = .highlighter
 
         XCTAssertEqual(state.width, 18)
+    }
+
+    // MARK: - Highlighter width range
+
+    func testWidthRangeIsStandardForOtherToolsAndWidensForTheHighlighter() throws {
+        let state = try makeState()
+        XCTAssertEqual(EditorState.standardStrokeWidthRange, 1...40)
+        XCTAssertEqual(EditorState.highlighterWidthRange, 8...192)
+
+        state.tool = .arrow
+        XCTAssertEqual(state.widthRange, 1...40)
+        state.tool = .highlighter
+        XCTAssertEqual(state.widthRange, 8...192)
+        state.tool = .text
+        XCTAssertEqual(state.widthRange, 1...40)
+        state.tool = .pointer
+        XCTAssertEqual(state.widthRange, 1...40)
+    }
+
+    func testSelectingAHighlighterWinsOverTheActiveToolRange() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [highlighter, rectangle]
+        state.tool = .arrow
+
+        state.selectedAnnotationID = highlighter.id
+        XCTAssertEqual(state.widthRange, 8...192, "a selected highlighter widens the slider")
+
+        state.selectedAnnotationID = rectangle.id
+        XCTAssertEqual(state.widthRange, 1...40, "other selections fall back to the tool's range")
+        state.selectedAnnotationID = nil
+        XCTAssertEqual(state.widthRange, 1...40)
+    }
+
+    func testSwitchingIntoTheHighlighterClampsACustomWidthUp() throws {
+        let state = try makeState()
+        state.tool = .arrow
+        state.width = 4
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.width, 8, "a 4 px stroke grows to the highlighter minimum")
+    }
+
+    func testSwitchingOutOfTheHighlighterClampsACustomWidthDown() throws {
+        let state = try makeState()
+        state.tool = .highlighter
+        state.width = 192
+
+        state.tool = .arrow
+
+        XCTAssertEqual(state.width, 40, "a 192 px stroke shrinks to the arrow maximum")
+    }
+
+    func testToolSwitchClampingDoesNotRestyleTheSelection() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [rectangle]
+        state.selectedAnnotationID = rectangle.id
+        state.tool = .arrow
+        state.width = 4
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.width, 8)
+        XCTAssertEqual(state.annotations[0].lineWidth, 4, "the selection keeps its own width")
+    }
+
+    func testHighlighterCreationClampsTheWidthIntoRange() throws {
+        let state = try makeState()
+
+        state.width = 4
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 8)
+        state.width = 96
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 96)
+        state.width = 200
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 192)
+    }
+
+    func testRestylingASelectedHighlighterClampsTheWidthIntoRange() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+        state.selectedAnnotationID = highlighter.id
+
+        state.width = 2
+        XCTAssertEqual(state.annotations[0].lineWidth, 8, "2 px is below the highlighter minimum")
+
+        state.width = 200
+        XCTAssertEqual(state.annotations[0].lineWidth, 192, "200 px is above the highlighter maximum")
+
+        XCTAssertFalse(state.canUndo, "restyling stays undo-neutral")
+    }
+
+    func testSelectingANonHighlighterCannotBeRestyledPastTheStandardMaximum() throws {
+        let state = try makeState()
+        let arrow = Annotation(
+            kind: .arrow,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationRed,
+            lineWidth: 4
+        )
+        state.annotations = [arrow]
+        state.selectedAnnotationID = arrow.id
+        state.tool = .highlighter
+
+        XCTAssertEqual(
+            state.widthRange,
+            1...40,
+            "a non-highlighter selection keeps the standard range even with the highlighter tool active"
+        )
+
+        state.width = 96
+
+        XCTAssertEqual(
+            state.annotations[0].lineWidth,
+            40,
+            "the selected arrow cannot exceed the standard 40 px cap"
+        )
+    }
+
+    // MARK: - Highlighter smoothing
+
+    func testSmoothedHighlighterPointsPreserveTheEndpoints() {
+        let points = [
+            CGPoint(x: 10, y: 10),
+            CGPoint(x: 60, y: 10),
+            CGPoint(x: 60, y: 60),
+            CGPoint(x: 120, y: 60),
+        ]
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+
+        XCTAssertFalse(smoothed.isEmpty)
+        XCTAssertEqual(smoothed.first, points.first, "the stroke still starts on the first point")
+        XCTAssertEqual(smoothed.last, points.last, "the stroke still ends on the last point")
+    }
+
+    func testSmoothedHighlighterPointsLeaveShortPathsUnchanged() {
+        let a = CGPoint(x: 10, y: 10)
+        let b = CGPoint(x: 60, y: 40)
+
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints([]), [])
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints([a]), [a], "a single point stays a dot")
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints([a, b]),
+            [a, b],
+            "a straight two-point stroke has no corner to round"
+        )
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints([a, b, CGPoint(x: 80, y: 10)], iterations: 0),
+            [a, b, CGPoint(x: 80, y: 10)],
+            "no iterations leaves the path alone"
+        )
+    }
+
+    func testSmoothedHighlighterPointsRoundTheCornerInward() {
+        let corner = CGPoint(x: 100, y: 0)
+        let points = [CGPoint(x: 0, y: 0), corner, CGPoint(x: 100, y: 100)]
+
+        let onePass = Annotation.smoothedHighlighterPoints(points, iterations: 1)
+        XCTAssertEqual(onePass, [
+            CGPoint(x: 0, y: 0),
+            CGPoint(x: 25, y: 0),
+            CGPoint(x: 75, y: 0),
+            CGPoint(x: 100, y: 25),
+            CGPoint(x: 100, y: 75),
+            CGPoint(x: 100, y: 100),
+        ], "each pair contributes a quarter and a three-quarter point")
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+        XCTAssertFalse(smoothed.contains(corner), "the sharp corner is rounded off")
+        let nearest = smoothed
+            .map { hypot($0.x - corner.x, $0.y - corner.y) }
+            .min() ?? 0
+        XCTAssertGreaterThan(nearest, 6, "the path cuts the corner instead of touching it")
+        for point in smoothed {
+            XCTAssertLessThanOrEqual(point.x, corner.x + 0.0001, "the stroke does not bulge right")
+            XCTAssertGreaterThanOrEqual(point.y, corner.y - 0.0001, "the stroke does not bulge up")
+        }
+    }
+
+    func testSmoothedHighlighterPointsDoubleTheCountPerPass() {
+        let three = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 1).count, 6)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 2).count, 12)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 3).count, 24)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 4).count, 48)
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints(three).count,
+            48,
+            "four passes are the default"
+        )
+
+        let four = three + [CGPoint(x: 20, y: 20)]
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 1).count, 8)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 2).count, 16)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 3).count, 32)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 4).count, 64)
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints(four).count,
+            64,
+            "four passes are the default"
+        )
+    }
+
+    func testSmoothedHighlighterPointsKeepAStraightPathStraightAndOrdered() {
+        let points = [
+            CGPoint(x: 0, y: 20),
+            CGPoint(x: 50, y: 20),
+            CGPoint(x: 100, y: 20),
+        ]
+
+        let smoothed = Annotation.smoothedHighlighterPoints(points)
+
+        XCTAssertEqual(smoothed.first, points.first)
+        XCTAssertEqual(smoothed.last, points.last)
+        for point in smoothed {
+            XCTAssertEqual(point.y, 20, accuracy: 0.0001, "smoothing does not bend a straight run")
+        }
+        for (first, second) in zip(smoothed, smoothed.dropFirst()) {
+            XCTAssertLessThan(first.x, second.x, "the points keep their path order")
+        }
+    }
+
+    func testHighlighterInputIsDecimatedAtTwoPixels() {
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(last: nil, next: CGPoint(x: 40, y: 50)),
+            "the first captured point is always kept"
+        )
+        XCTAssertFalse(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 11.9, y: 10)
+            ),
+            "a 1.9 px move is below the minimum spacing"
+        )
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 12, y: 10)
+            ),
+            "exactly 2 px is kept"
+        )
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 15, y: 18)
+            ),
+            "a larger move is kept"
+        )
+    }
+
+    func testHighlighterSmoothingUsesTwoPassesOnlyForTheLiveAnnotation() {
+        let live = UUID()
+        let other = UUID()
+
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: live
+            ),
+            2,
+            "the stroke being dragged uses two passes"
+        )
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: other
+            ),
+            Annotation.defaultHighlighterSmoothingIterations,
+            "other highlighters keep the full smoothing"
+        )
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: nil
+            ),
+            Annotation.defaultHighlighterSmoothingIterations,
+            "committed and exported strokes keep the full smoothing"
+        )
+        XCTAssertEqual(Annotation.defaultHighlighterSmoothingIterations, 4)
     }
 
     // MARK: - Task 5 tools
@@ -4456,6 +4751,96 @@ final class AnnotationTests: XCTestCase {
         XCTAssertGreaterThan(outside.b, 245)
     }
 
+    func testJitteryHighlighterKeepsOneUniformTint() throws {
+        let state = try makeState(width: 440, height: 220)
+        var points: [CGPoint] = []
+        for (index, x) in stride(from: 20, through: 380, by: 4).enumerated() {
+            let offset: CGFloat = index.isMultiple(of: 2) ? 4 : -4
+            points.append(CGPoint(x: CGFloat(x), y: 100 + offset))
+        }
+        state.annotations = [Annotation(
+            kind: .highlighter,
+            points: points,
+            color: annotationYellow,
+            lineWidth: 80,
+            opacity: 0.35
+        )]
+
+        let image = state.render()
+        let bytes = rgbaBytes(of: image)
+
+        // A single 0.35 yellow tint over white has a blue channel near 169. A
+        // stroke outline that composites its own overlap repeatedly drops far
+        // below that in the middle of a jittery run.
+        var minimumBlue = 255
+        for x in stride(from: 60, to: 340, by: 2) {
+            for y in stride(from: 88, through: 112, by: 2) {
+                minimumBlue = min(
+                    minimumBlue,
+                    pixel(bytes, width: image.width, x: x, y: y).b
+                )
+            }
+        }
+        XCTAssertGreaterThanOrEqual(
+            minimumBlue,
+            160,
+            "one highlighter stroke must keep a single tint where its outline overlaps itself"
+        )
+    }
+
+    func testLiveHighlighterStillRendersWithTwoPassSmoothing() throws {
+        let state = try makeState(width: 200, height: 150)
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [
+                CGPoint(x: 20, y: 120),
+                CGPoint(x: 100, y: 120),
+                CGPoint(x: 180, y: 120),
+            ],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+
+        let live = try renderAnnotationLayer(
+            [highlighter],
+            size: CGSize(width: 200, height: 150),
+            image: state.image,
+            liveAnnotationID: highlighter.id
+        )
+        let stroke = pixel(live, x: 100, y: 120)
+        XCTAssertGreaterThan(stroke.a, 0, "the live highlighter still paints its stroke")
+        XCTAssertGreaterThan(stroke.g, stroke.b, "the stroke keeps the highlighter yellow tint")
+    }
+
+    func testHighlighterRendersTheSmoothedCorner() throws {
+        let state = try makeState(width: 200, height: 150)
+        let corner = CGPoint(x: 150, y: 120)
+        state.annotations = [Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 30, y: 120), corner, CGPoint(x: 150, y: 20)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )]
+
+        let image = state.render()
+
+        // The raw corner would be painted; the smoothed path cuts it inward by
+        // more than the stroke's half-width, so the corner pixel stays white.
+        XCTAssertGreaterThan(
+            pixel(image, x: Int(corner.x), y: Int(corner.y)).b,
+            245,
+            "the sharp corner is rounded off instead of drawn"
+        )
+        XCTAssertLessThan(
+            pixel(image, x: 90, y: 120).b,
+            220,
+            "the stroke still paints the straight run into the corner"
+        )
+    }
+
     // MARK: - Helpers
 
     private let annotationRed = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
@@ -4576,7 +4961,8 @@ final class AnnotationTests: XCTestCase {
     private func renderAnnotationLayer(
         _ annotations: [Annotation],
         size: CGSize,
-        image: CGImage
+        image: CGImage,
+        liveAnnotationID: UUID? = nil
     ) throws -> CGImage {
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(
@@ -4592,7 +4978,12 @@ final class AnnotationTests: XCTestCase {
         context.saveGState()
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
-        AnnotationRenderer.draw(annotations, in: context, image: image)
+        AnnotationRenderer.draw(
+            annotations,
+            in: context,
+            image: image,
+            liveAnnotationID: liveAnnotationID
+        )
         context.restoreGState()
         return try XCTUnwrap(context.makeImage())
     }

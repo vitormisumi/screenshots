@@ -24,11 +24,37 @@ enum AnnotationRenderer {
     ///   - annotations: drawn in array order, so later annotations sit on top.
     ///   - context: user space is expected to be the image pixel grid, y down.
     ///   - image: the base image used by blur and zoom.
-    static func draw(_ annotations: [Annotation], in context: CGContext, image: CGImage) {
+    ///   - liveAnnotationID: the stroke being dragged, if any. It uses fewer
+    ///     smoothing passes so a long live gesture stays within the frame
+    ///     budget; committed and exported strokes keep the full default.
+    static func draw(
+        _ annotations: [Annotation],
+        in context: CGContext,
+        image: CGImage,
+        liveAnnotationID: UUID? = nil
+    ) {
         let imageSize = CGSize(width: image.width, height: image.height)
         for annotation in annotations {
-            draw(annotation, in: context, image: image, imageSize: imageSize)
+            draw(
+                annotation,
+                in: context,
+                image: image,
+                imageSize: imageSize,
+                highlighterSmoothingIterations: highlighterSmoothingIterations(
+                    for: annotation.id,
+                    liveAnnotationID: liveAnnotationID
+                )
+            )
         }
+    }
+
+    /// Smoothing passes for a highlighter: two while it is the stroke being
+    /// dragged, the full default otherwise.
+    static func highlighterSmoothingIterations(
+        for annotationID: UUID,
+        liveAnnotationID: UUID?
+    ) -> Int {
+        annotationID == liveAnnotationID ? 2 : Annotation.defaultHighlighterSmoothingIterations
     }
 
     /// Draws the transient two-circle magnifier preview that follows the
@@ -60,7 +86,8 @@ enum AnnotationRenderer {
         _ annotation: Annotation,
         in context: CGContext,
         image: CGImage,
-        imageSize: CGSize
+        imageSize: CGSize,
+        highlighterSmoothingIterations: Int
     ) {
         switch annotation.kind {
         case .line:
@@ -70,7 +97,11 @@ enum AnnotationRenderer {
         case .rectangle:
             drawRectangle(annotation, in: context)
         case .highlighter:
-            drawHighlighter(annotation, in: context)
+            drawHighlighter(
+                annotation,
+                in: context,
+                smoothingIterations: highlighterSmoothingIterations
+            )
         case .text:
             drawText(annotation, in: context)
         case .counter:
@@ -157,13 +188,33 @@ enum AnnotationRenderer {
         context.stroke(annotation.bounds)
     }
 
-    private static func drawHighlighter(_ annotation: Annotation, in context: CGContext) {
+    private static func drawHighlighter(
+        _ annotation: Annotation,
+        in context: CGContext,
+        smoothingIterations: Int
+    ) {
         guard let first = annotation.points.first else { return }
 
-        context.saveGState()
-        defer { context.restoreGState() }
+        let color = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
+        let opacity = color.alphaComponent * annotation.opacity
+        let opaque = color.withAlphaComponent(1)
 
-        apply(annotation, to: context)
+        context.saveGState()
+        context.setAlpha(opacity)
+        // Bound the layer to this stroke's padded bounds. A clip-to-view layer
+        // would allocate a view-sized offscreen buffer on every repaint.
+        context.beginTransparencyLayer(
+            in: annotation.bounds.insetBy(dx: -2, dy: -2),
+            auxiliaryInfo: nil
+        )
+        defer {
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+
+        context.setStrokeColor(opaque.cgColor)
+        context.setFillColor(opaque.cgColor)
+        context.setLineWidth(annotation.lineWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
 
@@ -178,9 +229,15 @@ enum AnnotationRenderer {
             return
         }
 
+        // Freehand paths are jagged; the smoothed copy keeps the endpoints and
+        // only affects drawing. Bounds and hit testing stay on the raw points.
+        let strokePoints = Annotation.smoothedHighlighterPoints(
+            annotation.points,
+            iterations: smoothingIterations
+        )
         context.beginPath()
-        context.move(to: first)
-        for point in annotation.points.dropFirst() {
+        context.move(to: strokePoints[0])
+        for point in strokePoints.dropFirst() {
             context.addLine(to: point)
         }
         context.strokePath()

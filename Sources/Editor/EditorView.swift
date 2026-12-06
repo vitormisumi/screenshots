@@ -121,7 +121,7 @@ struct EditorView: View {
             .accessibilityLabel("Colour")
             .accessibilityValue(Self.hexString(for: state.color))
 
-            Slider(value: widthBinding, in: 1...40)
+            Slider(value: widthBinding, in: widthRange)
                 .frame(minWidth: 44, idealWidth: 90, maxWidth: 110)
                 .help("Stroke width")
                 .accessibilityLabel("Stroke width")
@@ -329,6 +329,11 @@ struct EditorView: View {
             get: { Double(state.width) },
             set: { state.width = CGFloat($0) }
         )
+    }
+
+    private var widthRange: ClosedRange<Double> {
+        let range = state.widthRange
+        return Double(range.lowerBound)...Double(range.upperBound)
     }
 
     private var textSizeBinding: Binding<Double> {

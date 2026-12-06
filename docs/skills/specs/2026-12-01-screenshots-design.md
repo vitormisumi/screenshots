@@ -164,7 +164,7 @@ Tools and defaults:
 | Arrow | `A` | stroke 4 px, `#FF3B30`; shift snaps to 15° |
 | Line | `L` | stroke 4 px, shift snaps to 15° |
 | Rectangle | `R` | stroke 4 px, corners square, shift = square |
-| Highlighter | `H` | freehand, 18 px, alpha 0.35, `#FFD60A`, round caps |
+| Highlighter | `H` | freehand with four-pass Chaikin curve smoothing, width range 8–192 px (default 18), alpha 0.35, `#FFD60A`, round caps |
 | Text | `T` | click sets the bubble centre; committed text is a rounded colour bubble with a bottom tail and white glyphs, growing equally left and right as you type; 48 px default (12–240); Return commits, Esc cancels; placement switches to Pointer |
 | Counter | `N` | pin badge: circle (48 px default, 24–96) up-right of the click with a lower-left tail to the anchor; white numeral; auto number = highest remaining counter + 1 |
 | Ruler | `M` | line with end ticks and a centered "N px" label |

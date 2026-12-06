@@ -810,6 +810,45 @@ struct Annotation: Identifiable, Equatable {
         CGPoint(x: 2 * origin.x - point.x, y: 2 * origin.y - point.y)
     }
 
+    /// Default number of Chaikin passes when smoothing a committed or exported
+    /// highlighter stroke.
+    static let defaultHighlighterSmoothingIterations = 4
+
+    /// Chaikin-smoothed copy of a freehand highlighter path, for drawing only:
+    /// bounds and hit testing stay on the raw input. Each pass keeps the first
+    /// and last points and replaces every corner with two points a quarter and
+    /// three quarters along its segments, so a sharp corner is cut off on the
+    /// inside. Paths of two points or fewer have no corner to round and come
+    /// back unchanged.
+    static func smoothedHighlighterPoints(
+        _ points: [CGPoint],
+        iterations: Int = Annotation.defaultHighlighterSmoothingIterations
+    ) -> [CGPoint] {
+        guard points.count > 2, iterations > 0 else { return points }
+
+        var result = points
+        for _ in 0..<iterations {
+            guard result.count > 2 else { break }
+            var smoothed: [CGPoint] = [result[0]]
+            smoothed.reserveCapacity(result.count * 2)
+            for index in 1..<result.count {
+                let previous = result[index - 1]
+                let current = result[index]
+                smoothed.append(CGPoint(
+                    x: 0.75 * previous.x + 0.25 * current.x,
+                    y: 0.75 * previous.y + 0.25 * current.y
+                ))
+                smoothed.append(CGPoint(
+                    x: 0.25 * previous.x + 0.75 * current.x,
+                    y: 0.25 * previous.y + 0.75 * current.y
+                ))
+            }
+            smoothed.append(result[result.count - 1])
+            result = smoothed
+        }
+        return result
+    }
+
     // MARK: - Utility
 
     static func distance(from point: CGPoint, toSegment start: CGPoint, _ end: CGPoint) -> CGFloat {
