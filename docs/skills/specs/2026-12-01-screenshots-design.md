@@ -1,7 +1,7 @@
 # Screenshots — macOS capture and annotation app — Design
 
 **Date:** 2026-12-01
-**Updated:** 2026-12-01 (capture scale and display-coordinate correction)
+**Updated:** 2026-12-06 (two-circle magnifier)
 **Status:** Approved
 **Owner:** Vitor
 **Supersedes:** none
@@ -141,9 +141,9 @@ the visible frame. Layout:
 - Control bar across the top (`.ultraThinMaterial`, 13 icon buttons), then a
   divider, the colour well and width slider, then another divider and the
   selected annotation/tool control (text size, counter size, blur radius,
-  zoom/magnifier factor, spotlight shape). The trailing option group keeps its
-  width reserved when the active tool has no option control, and its divider is
-  shown only alongside the control.
+  zoom factor, a read-only magnifier factor, spotlight shape). The trailing
+  option group keeps its width reserved when the active tool has no option
+  control, and its divider is shown only alongside the control.
 - Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
   button — closing the window discards annotations and keeps the original in
   history.
@@ -168,30 +168,38 @@ Tools and defaults:
 | Erase | `E` | rect region, solid fill in the current colour |
 | Spotlight | `S` | ellipse (toggleable to rect), dims outside 60% black |
 | Zoom | `Z` | circular lens magnifying what is beneath it, factor 2.0 (1.5–4.0), 3 px border |
-| Magnifier | `G` | live preview plus a placeable lens annotation (default 160×160 px, 2.0×, 1.5–4.0), exported |
+| Magnifier | `G` | live preview plus a placeable two-circle lens: a source circle marking the area to magnify (160 px default) and a target circle showing that area at `targetRadius / sourceRadius` (2× default), joined by a connector; both circles move and resize independently and are exported |
 
 Interaction rules:
 
 - Pointer: click selects (topmost hit), drag moves, Delete removes, arrow keys
   nudge 1 px and accelerate on key repeat through 2, 3, 5, 8, 12, 18, 26, 36, 48
   up to 64 px, with `⇧` multiplying the current step by ten; resizing via handles
-  (8 for rect tools, 2 endpoints for line/arrow/ruler); selected annotation shows
-  a 1 px accent outline (counters use the anchor marker instead).
+  (8 for rect tools, 8 per magnifier circle (16), 2 endpoints for line/arrow/ruler);
+  selected annotation shows a 1 px accent outline (counters use the anchor marker
+  instead).
 - Shift constrains arrow/line/ruler to 15° increments; Option centers
-  rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom/
-  magnifier square.
+  rectangles/spotlights on the drag origin; Shift makes blur/erase/spotlight/zoom
+  square.
 - Text: double-click (or click with the Text tool) an existing text annotation
   re-opens inline editing.
-- Blur/erase/spotlight/zoom are rectangular (zoom/magnifier drawn as an inscribed
-  circle).
+- Blur/erase/spotlight are rectangular, zoom draws an inscribed circle, and the
+  magnifier is two linked circles.
 - The option group at the trailing end of the control bar follows the selection:
   selecting text/counter/blur/zoom/magnifier/
   spotlight shows that kind's size/radius/factor/shape control and syncs it to the
-  annotation; changing it updates the annotation. Colour and width remain global
-  user choices and never sync from a selection.
-- While the Magnifier tool is active a live preview follows the cursor; clicking
-  places a persistent magnifier annotation (dragging defines its circle), which is
-  selectable, resizable and exported. Switching tools hides the preview.
+  annotation; changing it updates the annotation. The magnifier shows a read-only
+  factor derived from its two circles, while the zoom lens keeps its 1.5–4.0
+  slider. Colour and width remain global user choices and never sync from a
+  selection.
+- While the Magnifier tool is active a live preview follows the cursor. Dragging
+  defines the source circle (its midpoint is the centre, its shortest side the
+  diameter); a click or sub-4 px drag falls back to a 160 px source. The target
+  circle auto-places at 2× to the right and is clamped inside the image. Handles
+  resize each circle; pressing inside a circle moves only that circle, and
+  dragging the connector moves both. The source is a ring, the target re-samples
+  the base image, and the annotation is selectable and exported. Switching tools
+  hides the preview.
 - Text is a rounded bubble in the current colour (padding 0.4 × font size
   horizontally, 0.25 × vertically, corner radius 0.35 × font size) with white
   glyphs and a small tail centred on its bottom edge (tip 0.35 × font size

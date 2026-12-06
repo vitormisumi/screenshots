@@ -201,7 +201,7 @@ struct EditorView: View {
                 spokenValue: Self.spokenOptionValue("\(Int(state.blurRadius))", unit: "pixels"),
                 help: "Blur radius"
             )
-        case .zoom?, .magnifier?:
+        case .zoom?:
             optionSlider(
                 symbol: "plus.magnifyingglass",
                 value: zoomBinding,
@@ -213,6 +213,8 @@ struct EditorView: View {
                 ),
                 help: "Zoom factor"
             )
+        case .magnifier?:
+            magnifierFactorReadout
         case .spotlight?:
             Picker("", selection: shapeBinding) {
                 Text("Ellipse").tag(SpotlightShape.ellipse)
@@ -232,6 +234,32 @@ struct EditorView: View {
     /// unit, e.g. "24 points" or "1.5 times".
     static func spokenOptionValue(_ value: String, unit: String) -> String {
         "\(value) \(unit)"
+    }
+
+    /// The derived magnification a two-circle magnifier encodes, shown to one
+    /// decimal, e.g. "2.0×" or "1.8×".
+    static func magnifierFactorLabel(_ factor: CGFloat) -> String {
+        String(format: "%.1f×", factor)
+    }
+
+    /// A read-only factor for the two-circle magnifier: the ratio is derived from
+    /// the circle geometry, so there is no slider to edit it.
+    private var magnifierFactorReadout: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "plus.magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(Self.magnifierFactorLabel(state.magnifierFactor))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Magnification (read-only)")
+                .accessibilityValue(Self.spokenOptionValue(
+                    String(format: "%.1f", state.magnifierFactor),
+                    unit: "times"
+                ))
+        }
+        .help("Magnification (read-only)")
     }
 
     private func optionSlider(

@@ -1630,6 +1630,12 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(EditorView.spokenOptionValue("1.5", unit: "times"), "1.5 times")
     }
 
+    func testMagnifierFactorLabelFormatsOneDecimal() {
+        XCTAssertEqual(EditorView.magnifierFactorLabel(2), "2.0×")
+        XCTAssertEqual(EditorView.magnifierFactorLabel(1.75), "1.8×")
+        XCTAssertEqual(EditorView.magnifierFactorLabel(2.5), "2.5×")
+    }
+
     func testTextSizeChangeNotifiesAnOpenInlineEditor() throws {
         let state = try makeState()
         let text = Annotation(kind: .text, points: [.zero], fontSize: 48, text: "Hi")
@@ -2780,10 +2786,10 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testRectToolsUseTheSquareConstraint() {
-        for kind in [AnnotationKind.rectangle, .blur, .erase, .spotlight, .zoom, .magnifier] {
+        for kind in [AnnotationKind.rectangle, .blur, .erase, .spotlight, .zoom] {
             XCTAssertTrue(Annotation(kind: kind).usesSquareConstraint, "\(kind)")
         }
-        for kind in [AnnotationKind.line, .arrow, .ruler] {
+        for kind in [AnnotationKind.line, .arrow, .ruler, .magnifier] {
             XCTAssertFalse(Annotation(kind: kind).usesSquareConstraint, "\(kind)")
         }
     }
@@ -2980,7 +2986,10 @@ final class AnnotationTests: XCTestCase {
             magnifier.magnifierSourceRect.union(magnifier.magnifierTargetRect)
         )
         XCTAssertEqual(magnifier.handlePoints.count, 16, "8 handles per circle")
-        XCTAssertTrue(magnifier.usesSquareConstraint)
+        XCTAssertFalse(
+            magnifier.usesSquareConstraint,
+            "a magnifier circle is always square; Shift is irrelevant"
+        )
     }
 
     func testMagnifierDefaultGeometryDerivesTheTargetFromTheRadii() {
@@ -3427,6 +3436,27 @@ final class AnnotationTests: XCTestCase {
             geometry,
             "changing the zoom option leaves the magnifier geometry alone"
         )
+    }
+
+    func testMagnifierOptionReadoutIsDerivedAndIgnoresTheZoomFactor() throws {
+        let state = try makeState(width: 800, height: 600)
+        var magnifier = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 300))
+        var geometry = try XCTUnwrap(magnifier.magnifierGeometry)
+        geometry.targetRadius = geometry.sourceRadius * 2.5
+        magnifier.magnifierGeometry = geometry
+        state.add(magnifier)
+
+        XCTAssertEqual(state.magnifierFactor, 2.5, accuracy: 0.0001)
+        XCTAssertEqual(EditorView.magnifierFactorLabel(state.magnifierFactor), "2.5×")
+
+        state.zoomFactor = 3.5
+        XCTAssertEqual(
+            state.magnifierFactor,
+            2.5,
+            accuracy: 0.0001,
+            "the magnifier readout is derived from its circles, not the zoom slider"
+        )
+        XCTAssertEqual(EditorView.magnifierFactorLabel(state.magnifierFactor), "2.5×")
     }
 
     func testMagnifierDestinationRectMapsTheSourceOntoTheTarget() {

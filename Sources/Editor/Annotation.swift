@@ -736,10 +736,11 @@ struct Annotation: Identifiable, Equatable {
     }
 
     /// Rect-like tools constrain Shift-drag to a square rather than snapping
-    /// the drag vector to 15°.
+    /// the drag vector to 15°. The two-circle magnifier draws its own circles,
+    /// which are always square, so it is not in this list.
     var usesSquareConstraint: Bool {
         switch kind {
-        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier: return true
+        case .rectangle, .blur, .erase, .spotlight, .zoom: return true
         default: return false
         }
     }
