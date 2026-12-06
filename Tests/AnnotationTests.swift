@@ -1358,6 +1358,31 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(EditorTool.counter.symbolName, "1.circle")
     }
 
+    func testToolGroupsFlattenToAllCasesInOrder() {
+        XCTAssertEqual(
+            EditorTool.groups.flatMap(\.tools),
+            EditorTool.allCases,
+            "the groups cover every tool in toolbar order"
+        )
+        XCTAssertEqual(
+            EditorTool.groups.map(\.tools),
+            [
+                [.pointer],
+                [.arrow, .line, .rectangle],
+                [.highlighter, .text, .counter, .ruler],
+                [.blur, .erase],
+                [.spotlight, .zoom, .magnifier],
+            ],
+            "the control-bar groups list their tools in toolbar order"
+        )
+
+        for group in EditorTool.groups {
+            XCTAssertFalse(group.tools.isEmpty, "\(group) has no tools")
+        }
+
+        XCTAssertEqual(EditorTool.groups.first?.tools.first, .pointer)
+    }
+
     func testRulerLengthAndLabel() {
         let ruler = Annotation(
             kind: .ruler,

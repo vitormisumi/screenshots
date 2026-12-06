@@ -1,7 +1,7 @@
 # Screenshots — macOS capture and annotation app — Design
 
 **Date:** 2026-12-01
-**Updated:** 2026-12-06 (two-circle magnifier)
+**Updated:** 2026-12-06 (editor control-bar tool groups; two-circle magnifier)
 **Status:** Approved
 **Owner:** Vitor
 **Supersedes:** none
@@ -138,12 +138,16 @@ the visible frame. Layout:
 
 - Canvas card centered on a subtle checkerboard (`#1E1E1E`/`#262626` in dark,
   `#ECECEC`/`#F5F5F5` in light) with a soft shadow.
-- Control bar across the top (`.ultraThinMaterial`, 13 icon buttons), then a
-  divider, the colour well and width slider, then another divider and the
-  selected annotation/tool control (text size, counter size, blur radius,
-  zoom factor, a read-only magnifier factor, spotlight shape). The trailing
-  option group keeps its width reserved when the active tool has no option
-  control, and its divider is shown only alongside the control.
+- Control bar across the top (`.ultraThinMaterial`, 13 icon buttons) in five
+  divider-separated groups: Select (pointer), Draw (arrow, line, rectangle),
+  Mark up (highlighter, text, counter, ruler), Redact (blur, erase) and Focus
+  (spotlight, zoom, magnifier). A divider sits between each pair of groups, never
+  leading or trailing; then a divider precedes the colour well and width slider,
+  and the conditional divider precedes the selected annotation/tool control (text
+  size, counter size, blur radius, zoom factor, a read-only magnifier factor,
+  spotlight shape). The trailing option group keeps its width reserved when the
+  active tool has no option control, and its divider is shown only alongside the
+  control.
 - Bottom-right pill buttons **Copy** (`Esc`) and **Save** (`⌘S`); no Cancel
   button — closing the window discards annotations and keeps the original in
   history.
