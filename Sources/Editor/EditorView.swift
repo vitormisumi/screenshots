@@ -82,23 +82,14 @@ struct EditorView: View {
     private var controlBar: some View {
         HStack(spacing: 6) {
             HStack(spacing: 4) {
-                ForEach(EditorTool.allCases) { tool in
-                    Button {
-                        state.tool = tool
-                    } label: {
-                        Image(systemName: tool.symbolName)
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: 24, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
-                            )
-                            .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+                ForEach(EditorTool.groups.indices, id: \.self) { index in
+                    if index > 0 {
+                        Divider()
+                            .frame(height: 20)
                     }
-                    .buttonStyle(.plain)
-                    .help(tool.displayName)
-                    .accessibilityLabel(tool.displayName)
-                    .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
+                    ForEach(EditorTool.groups[index].tools) { tool in
+                        toolButton(tool)
+                    }
                 }
             }
 
@@ -133,6 +124,25 @@ struct EditorView: View {
                 .strokeBorder(Color.primary.opacity(0.08))
         )
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+    }
+
+    private func toolButton(_ tool: EditorTool) -> some View {
+        Button {
+            state.tool = tool
+        } label: {
+            Image(systemName: tool.symbolName)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
+                )
+                .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .help(tool.displayName)
+        .accessibilityLabel(tool.displayName)
+        .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
     }
 
     /// A selected annotation drives the type-specific control only when its
