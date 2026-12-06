@@ -168,19 +168,6 @@ struct Annotation: Identifiable, Equatable {
     /// Stroke width shared by both magnifier rings and the connector.
     static let magnifierStrokeWidth: CGFloat = 3
 
-    /// The default click-created lens rect, centred on the click point.
-    static func magnifierRect(
-        centeredAt point: CGPoint,
-        diameter: CGFloat = Annotation.defaultMagnifierDiameter
-    ) -> CGRect {
-        CGRect(
-            x: point.x - diameter / 2,
-            y: point.y - diameter / 2,
-            width: diameter,
-            height: diameter
-        )
-    }
-
     /// The default two-circle geometry: a source circle centred on the click
     /// point and a target circle of `factor` times its radius placed to the
     /// right, clamped inside `imageSize` where it fits.

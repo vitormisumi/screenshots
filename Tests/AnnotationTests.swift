@@ -3464,6 +3464,254 @@ final class AnnotationTests: XCTestCase {
         ))
     }
 
+    func testMagnifierDragPlacementFollowsTheDragRectAndRecordsOneUndoStep() throws {
+        let state = try makeState(width: 800, height: 600)
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        // With zero bounds the fit maps the event origin to the image centre
+        // and a screen-down drag needs a negative window y, so this covers
+        // image (400, 300) to (440, 320).
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 40, y: -20)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        let annotation = try XCTUnwrap(state.annotations.first)
+        XCTAssertEqual(annotation.kind, .magnifier)
+        let geometry = try XCTUnwrap(annotation.magnifierGeometry)
+        XCTAssertEqual(
+            geometry.sourceCenter,
+            CGPoint(x: 420, y: 310),
+            "the source is centred on the drag rect"
+        )
+        XCTAssertEqual(geometry.sourceRadius, 10, accuracy: 0.0001, "the source radius is the shortest side / 2")
+        XCTAssertEqual(geometry.targetRadius, 20, accuracy: 0.0001, "the target stays at 2x")
+        XCTAssertEqual(annotation.magnificationFactor, 2, accuracy: 0.0001)
+        XCTAssertEqual(
+            geometry.targetCenter,
+            Annotation.defaultMagnifierGeometry(
+                sourceCenter: CGPoint(x: 420, y: 310),
+                sourceDiameter: 20,
+                imageSize: state.imageSize
+            ).targetCenter,
+            "the target is auto-placed and clamped inside the image"
+        )
+
+        XCTAssertEqual(state.annotations.count, 1)
+        state.undo()
+        XCTAssertTrue(state.annotations.isEmpty, "the whole placement is one undo step")
+        XCTAssertFalse(state.canUndo)
+    }
+
+    func testMagnifierClickAndTinyDragFallBackToTheDefaultSource() throws {
+        for drag in [CGPoint.zero, CGPoint(x: 2, y: 1)] {
+            let state = try makeState(width: 800, height: 600)
+            state.tool = .magnifier
+            let canvas = CanvasView(state: state)
+
+            canvas.mouseDown(with: try makeMouseDownEvent())
+            if drag != .zero {
+                canvas.mouseDragged(with: try makeMouseDraggedEvent(location: drag))
+            }
+            canvas.mouseUp(with: try makeMouseUpEvent())
+
+            let geometry = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+            XCTAssertEqual(
+                geometry.sourceCenter,
+                CGPoint(x: 400, y: 300),
+                "the fallback source is centred on the press point"
+            )
+            XCTAssertEqual(geometry.sourceRadius, 80, "the fallback source is 160 px wide")
+            XCTAssertEqual(geometry.targetRadius, 160, "the fallback target stays at 2x")
+        }
+    }
+
+    func testPointerDragInsideTheMagnifierSourceMovesOnlyTheSource() throws {
+        let state = try makeState(width: 400, height: 300)
+        let magnifier = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+        state.annotations = [magnifier]
+        state.tool = .pointer
+        let canvas = CanvasView(state: state)
+
+        // The zero-bounds fit maps image (100, 100) to event (-100, 50); a
+        // screen-down drag needs a decreasing window y.
+        canvas.mouseDown(with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: -100, y: 50)))
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: -90, y: 45)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        let geometry = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 110, y: 105), "the press moves the source circle")
+        XCTAssertEqual(geometry.targetCenter, CGPoint(x: 300, y: 100), "the target stays put")
+        XCTAssertEqual(geometry.targetRadius, 60, "the target never resizes")
+        XCTAssertEqual(state.annotations.first?.id, magnifier.id)
+        XCTAssertEqual(state.selectedAnnotationID, magnifier.id)
+
+        state.undo()
+        XCTAssertEqual(
+            state.annotations.first?.magnifierGeometry,
+            magnifier.magnifierGeometry,
+            "the drag is one undo step"
+        )
+    }
+
+    func testPointerDragInsideTheMagnifierTargetMovesOnlyTheTarget() throws {
+        let state = try makeState(width: 400, height: 300)
+        let magnifier = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+        state.annotations = [magnifier]
+        state.tool = .pointer
+        let canvas = CanvasView(state: state)
+
+        // Image (300, 100) maps to event (100, 50).
+        canvas.mouseDown(with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: 100, y: 50)))
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 110, y: 45)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        let geometry = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 100, y: 100), "the source stays put")
+        XCTAssertEqual(geometry.sourceRadius, 40, "the source never resizes")
+        XCTAssertEqual(geometry.targetCenter, CGPoint(x: 310, y: 105), "the press moves the target circle")
+    }
+
+    func testPointerDragOnTheMagnifierConnectorMovesBothCircles() throws {
+        let state = try makeState(width: 400, height: 300)
+        let magnifier = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+        state.annotations = [magnifier]
+        state.tool = .pointer
+        let canvas = CanvasView(state: state)
+
+        // The connector runs from (140, 100) to (240, 100); its midpoint maps
+        // to event (-10, 50).
+        canvas.mouseDown(with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: -10, y: 50)))
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 0, y: 45)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        let geometry = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 110, y: 105), "the pair moves together")
+        XCTAssertEqual(geometry.targetCenter, CGPoint(x: 310, y: 105))
+        XCTAssertEqual(geometry.sourceRadius, 40)
+        XCTAssertEqual(geometry.targetRadius, 60)
+    }
+
+    func testMagnifierDragRoutingMovesTheTargetWhenTheCirclesOverlap() {
+        let separated = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: CGPoint(x: 100, y: 100), in: separated),
+            .source
+        )
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: CGPoint(x: 300, y: 100), in: separated),
+            .target
+        )
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: CGPoint(x: 200, y: 100), in: separated),
+            .both,
+            "a connector press moves the pair"
+        )
+
+        let overlapping = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 180, y: 100),
+                targetRadius: 60
+            )
+        )
+        // (130, 100) is inside both circles; the target draws on top.
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: CGPoint(x: 130, y: 100), in: overlapping),
+            .target
+        )
+    }
+
+    func testMagnifierTargetHandlesUseTheSameCursorsAsTheSourceHandles() {
+        for index in 0..<8 {
+            XCTAssertEqual(
+                CanvasView.resizePosition(forHandle: index + 8),
+                CanvasView.resizePosition(forHandle: index),
+                "target handle \(index + 8) matches source handle \(index)"
+            )
+        }
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 0), .topLeft)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 1), .top)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 2), .topRight)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 3), .right)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 4), .bottomRight)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 5), .bottom)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 6), .bottomLeft)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 7), .left)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 8), .topLeft)
+        XCTAssertEqual(CanvasView.resizePosition(forHandle: 15), .left)
+    }
+
+    func testSelectedMagnifierChromeVisitsBothRingsAndAllHandles() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+        XCTAssertEqual(magnifier.handlePoints.count, 16, "two rings expose 8 handles each")
+
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 500,
+            height: 300,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 500, height: 300))
+        context.saveGState()
+        context.translateBy(x: 0, y: 300)
+        context.scaleBy(x: 1, y: -1)
+        let drawn = CanvasView.drawSelection(
+            for: magnifier,
+            in: context,
+            scale: 1,
+            backingScale: 1
+        )
+        context.restoreGState()
+
+        XCTAssertEqual(drawn, 16, "the chrome visits every handle")
+        XCTAssertNotNil(context.makeImage())
+    }
+
     func testMagnifierExportMagnifiesTheSourceInsideTheTarget() throws {
         let state = try makeState(width: 400, height: 200) { context in
             // A 4 px red dot at top-left (80, 90): the context is bottom-left,

@@ -32,21 +32,17 @@ enum AnnotationRenderer {
     }
 
     /// Draws the transient two-circle magnifier preview that follows the
-    /// cursor. Placed `.magnifier` annotations use the same geometry and
-    /// rendering but keep the annotation colour.
-    static func drawMagnifier(
+    /// cursor: exactly the geometry a click would place, in the accent colour.
+    /// It never renders with the selected annotation's colour or the zoom
+    /// option, and it never enters the annotation list.
+    static func drawMagnifierPreview(
         at point: CGPoint,
         image: CGImage,
-        radius: CGFloat,
-        factor: CGFloat = 2,
         in context: CGContext
     ) {
-        guard radius > 0 else { return }
         let imageSize = CGSize(width: image.width, height: image.height)
         let geometry = Annotation.defaultMagnifierGeometry(
             sourceCenter: point,
-            sourceDiameter: radius * 2,
-            factor: factor,
             imageSize: imageSize
         )
         drawTwoCircleMagnifier(
