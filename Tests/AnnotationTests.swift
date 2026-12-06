@@ -880,6 +880,34 @@ final class AnnotationTests: XCTestCase {
         }
     }
 
+    func testHighlighterInputIsDecimatedAtTwoPixels() {
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(last: nil, next: CGPoint(x: 40, y: 50)),
+            "the first captured point is always kept"
+        )
+        XCTAssertFalse(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 11.9, y: 10)
+            ),
+            "a 1.9 px move is below the minimum spacing"
+        )
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 12, y: 10)
+            ),
+            "exactly 2 px is kept"
+        )
+        XCTAssertTrue(
+            CanvasView.shouldAppendHighlighterPoint(
+                last: CGPoint(x: 10, y: 10),
+                next: CGPoint(x: 15, y: 18)
+            ),
+            "a larger move is kept"
+        )
+    }
+
     // MARK: - Task 5 tools
 
     func testTextBoundsAndHitTestUseTheBubbleGeometry() {
