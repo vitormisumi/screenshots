@@ -517,16 +517,24 @@ struct Annotation: Identifiable, Equatable {
 
         if handleIndex.isMultiple(of: 2) {
             // Corner: the opposite corner is fixed and the drag is one side of
-            // the square, snapped to the larger axis.
+            // the square, snapped to the larger axis. Clamping once keeps the
+            // centre one radius back, so the fixed corner stays on the
+            // circle's bounding box at the minimum radius too.
             let side = max(abs(dx), abs(dy))
-            let signX: CGFloat = dx < 0 ? -1 : 1
-            let signY: CGFloat = dy < 0 ? -1 : 1
+            let restCorner = handles[handleIndex]
+            let signX: CGFloat = dx == 0
+                ? (restCorner.x < fixed.x ? -1 : 1)
+                : (dx < 0 ? -1 : 1)
+            let signY: CGFloat = dy == 0
+                ? (restCorner.y < fixed.y ? -1 : 1)
+                : (dy < 0 ? -1 : 1)
+            let half = max(side / 2, minimumMagnifierRadius)
             return (
                 center: CGPoint(
-                    x: fixed.x + signX * side / 2,
-                    y: fixed.y + signY * side / 2
+                    x: fixed.x + signX * half,
+                    y: fixed.y + signY * half
                 ),
-                radius: max(side / 2, minimumMagnifierRadius)
+                radius: half
             )
         }
 

@@ -3190,6 +3190,46 @@ final class AnnotationTests: XCTestCase {
         }
     }
 
+    func testMagnifierEdgeResizeAtRestLeavesTheCircleUnchanged() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        for index in [1, 3, 5, 7] {
+            let handle = magnifier.handlePoints[index]
+            let resized = try XCTUnwrap(
+                magnifier.resized(handleIndex: index, to: handle).magnifierGeometry
+            )
+            XCTAssertEqual(
+                resized.sourceCenter,
+                geometry.sourceCenter,
+                "source edge \(index) does not move the centre"
+            )
+            XCTAssertEqual(resized.sourceRadius, geometry.sourceRadius, accuracy: 0.0001)
+            XCTAssertEqual(resized.targetCenter, geometry.targetCenter)
+            XCTAssertEqual(resized.targetRadius, geometry.targetRadius)
+        }
+
+        for index in [9, 11, 13, 15] {
+            let handle = magnifier.handlePoints[index]
+            let resized = try XCTUnwrap(
+                magnifier.resized(handleIndex: index, to: handle).magnifierGeometry
+            )
+            XCTAssertEqual(
+                resized.targetCenter,
+                geometry.targetCenter,
+                "target edge \(index) does not move the centre"
+            )
+            XCTAssertEqual(resized.targetRadius, geometry.targetRadius, accuracy: 0.0001)
+            XCTAssertEqual(resized.sourceCenter, geometry.sourceCenter)
+            XCTAssertEqual(resized.sourceRadius, geometry.sourceRadius)
+        }
+    }
+
     func testMagnifierCornerResizeUsesTheSquareSide() throws {
         let geometry = Annotation.MagnifierGeometry(
             sourceCenter: CGPoint(x: 100, y: 100),
@@ -3214,6 +3254,48 @@ final class AnnotationTests: XCTestCase {
         )
         XCTAssertEqual(stretched.sourceRadius, 70, accuracy: 0.0001)
         XCTAssertEqual(stretched.sourceCenter, CGPoint(x: 130, y: 130))
+
+        // Dragging past the fixed corner flips the centre to the other side.
+        let flipped = try XCTUnwrap(
+            magnifier.resized(handleIndex: 0, to: CGPoint(x: 200, y: 200)).magnifierGeometry
+        )
+        XCTAssertEqual(flipped.sourceRadius, 30, accuracy: 0.0001)
+        XCTAssertEqual(flipped.sourceCenter, CGPoint(x: 170, y: 170))
+    }
+
+    func testMagnifierCornerResizeAtMinimumRadiusKeepsTheFixedCornerOnTheBounds() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        // Handle 0 dragged onto the fixed corner (4 at (140, 140)) clamps to
+        // the minimum radius. The centre stays one clamped radius back, so the
+        // fixed corner is still on the circle's bounding box.
+        let collapsed = try XCTUnwrap(
+            magnifier.resized(handleIndex: 0, to: CGPoint(x: 140, y: 140)).magnifierGeometry
+        )
+        XCTAssertEqual(
+            collapsed.sourceRadius,
+            Annotation.minimumMagnifierRadius,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(collapsed.sourceCenter, CGPoint(x: 136, y: 136))
+        XCTAssertEqual(
+            abs(collapsed.sourceCenter.x - 140),
+            collapsed.sourceRadius,
+            accuracy: 0.0001,
+            "the fixed corner stays on the bounding box horizontally"
+        )
+        XCTAssertEqual(
+            abs(collapsed.sourceCenter.y - 140),
+            collapsed.sourceRadius,
+            accuracy: 0.0001,
+            "the fixed corner stays on the bounding box vertically"
+        )
     }
 
     func testMagnifierEdgeResizeKeepsTheFixedEdgeMidpoint() throws {
