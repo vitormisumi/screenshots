@@ -98,6 +98,15 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
 
 /// One annotation, stored in image pixels with a top-left origin and y down.
 struct Annotation: Identifiable, Equatable {
+    /// Two linked circles: the source marks the area to magnify and the target
+    /// shows that same area at `targetRadius / sourceRadius`.
+    struct MagnifierGeometry: Equatable {
+        var sourceCenter: CGPoint
+        var sourceRadius: CGFloat
+        var targetCenter: CGPoint
+        var targetRadius: CGFloat
+    }
+
     let id: UUID
     var kind: AnnotationKind
     var points: [CGPoint]
@@ -110,6 +119,7 @@ struct Annotation: Identifiable, Equatable {
     var blurRadius: CGFloat
     var zoomFactor: CGFloat
     var spotlightShape: SpotlightShape
+    var magnifierGeometry: MagnifierGeometry?
 
     init(
         id: UUID = UUID(),
@@ -123,7 +133,8 @@ struct Annotation: Identifiable, Equatable {
         number: Int = 0,
         blurRadius: CGFloat = 12,
         zoomFactor: CGFloat = 2,
-        spotlightShape: SpotlightShape = .ellipse
+        spotlightShape: SpotlightShape = .ellipse,
+        magnifierGeometry: MagnifierGeometry? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -137,12 +148,25 @@ struct Annotation: Identifiable, Equatable {
         self.blurRadius = blurRadius
         self.zoomFactor = zoomFactor
         self.spotlightShape = spotlightShape
+        self.magnifierGeometry = magnifierGeometry
     }
 
     // MARK: - Geometry
 
     /// Default diameter of a placed magnifier lens, in image pixels.
     static let defaultMagnifierDiameter: CGFloat = 160
+
+    /// Default magnification of a placed two-circle magnifier.
+    static let defaultMagnifierFactor: CGFloat = 2
+
+    /// Space between the source and target circles' nearest edges.
+    static let defaultMagnifierGap: CGFloat = 24
+
+    /// Smallest radius a magnifier circle may be resized to.
+    static let minimumMagnifierRadius: CGFloat = 4
+
+    /// Stroke width shared by both magnifier rings and the connector.
+    static let magnifierStrokeWidth: CGFloat = 3
 
     /// The default click-created lens rect, centred on the click point.
     static func magnifierRect(
@@ -157,6 +181,97 @@ struct Annotation: Identifiable, Equatable {
         )
     }
 
+    /// The default two-circle geometry: a source circle centred on the click
+    /// point and a target circle of `factor` times its radius placed to the
+    /// right, clamped inside `imageSize` where it fits.
+    static func defaultMagnifierGeometry(
+        sourceCenter: CGPoint,
+        sourceDiameter: CGFloat = Annotation.defaultMagnifierDiameter,
+        factor: CGFloat = Annotation.defaultMagnifierFactor,
+        imageSize: CGSize? = nil
+    ) -> MagnifierGeometry {
+        let sourceRadius = max(sourceDiameter / 2, minimumMagnifierRadius)
+        let targetRadius = sourceRadius * max(factor, 0.1)
+        var targetX = sourceCenter.x + sourceRadius + defaultMagnifierGap + targetRadius
+        var targetY = sourceCenter.y
+
+        if let imageSize {
+            targetX = min(
+                max(targetX, targetRadius),
+                max(imageSize.width - targetRadius, targetRadius)
+            )
+            targetY = min(
+                max(targetY, targetRadius),
+                max(imageSize.height - targetRadius, targetRadius)
+            )
+        }
+
+        return MagnifierGeometry(
+            sourceCenter: sourceCenter,
+            sourceRadius: sourceRadius,
+            targetCenter: CGPoint(x: targetX, y: targetY),
+            targetRadius: targetRadius
+        )
+    }
+
+    /// The source circle's square bounding rect.
+    var magnifierSourceRect: CGRect {
+        guard let geometry = magnifierGeometry else { return .zero }
+        return CGRect(
+            x: geometry.sourceCenter.x - geometry.sourceRadius,
+            y: geometry.sourceCenter.y - geometry.sourceRadius,
+            width: geometry.sourceRadius * 2,
+            height: geometry.sourceRadius * 2
+        )
+    }
+
+    /// The target circle's square bounding rect.
+    var magnifierTargetRect: CGRect {
+        guard let geometry = magnifierGeometry else { return .zero }
+        return CGRect(
+            x: geometry.targetCenter.x - geometry.targetRadius,
+            y: geometry.targetCenter.y - geometry.targetRadius,
+            width: geometry.targetRadius * 2,
+            height: geometry.targetRadius * 2
+        )
+    }
+
+    /// The magnification the radii encode, or 1 without geometry.
+    var magnificationFactor: CGFloat {
+        guard let geometry = magnifierGeometry else { return 1 }
+        return geometry.targetRadius / max(geometry.sourceRadius, 0.1)
+    }
+
+    /// The two points where the centre-to-centre line crosses the circles,
+    /// i.e. the visible connector segment between their nearest edges.
+    var magnifierConnectorEndpoints: (start: CGPoint, end: CGPoint)? {
+        guard let geometry = magnifierGeometry else { return nil }
+        return Self.magnifierConnectorEndpoints(for: geometry)
+    }
+
+    /// Connector endpoints for a bare geometry, so the renderer's cursor
+    /// preview can share the same derivation.
+    static func magnifierConnectorEndpoints(
+        for geometry: MagnifierGeometry
+    ) -> (start: CGPoint, end: CGPoint)? {
+        let dx = geometry.targetCenter.x - geometry.sourceCenter.x
+        let dy = geometry.targetCenter.y - geometry.sourceCenter.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return nil }
+        let ux = dx / length
+        let uy = dy / length
+        return (
+            start: CGPoint(
+                x: geometry.sourceCenter.x + ux * geometry.sourceRadius,
+                y: geometry.sourceCenter.y + uy * geometry.sourceRadius
+            ),
+            end: CGPoint(
+                x: geometry.targetCenter.x - ux * geometry.targetRadius,
+                y: geometry.targetCenter.y - uy * geometry.targetRadius
+            )
+        )
+    }
+
     /// The annotation's untrimmed bounds in image pixels.
     var bounds: CGRect {
         switch kind {
@@ -166,6 +281,9 @@ struct Annotation: Identifiable, Equatable {
             return textBubbleBounds
         case .counter:
             return counterBounds
+        case .magnifier:
+            guard magnifierGeometry != nil else { return .zero }
+            return magnifierSourceRect.union(magnifierTargetRect)
         case .line, .arrow, .ruler:
             guard points.count >= 2 else { return .zero }
             return Self.rect(from: points[0], to: points[1])
@@ -221,39 +339,93 @@ struct Annotation: Identifiable, Equatable {
                 Self.distance(from: point, toSegment: tail[index], tail[(index + 1) % tail.count])
                     <= tolerance
             }
+        case .magnifier:
+            guard let geometry = magnifierGeometry else { return false }
+            let sourceDistance = hypot(
+                point.x - geometry.sourceCenter.x,
+                point.y - geometry.sourceCenter.y
+            )
+            if sourceDistance <= geometry.sourceRadius + tolerance {
+                return true
+            }
+            let targetDistance = hypot(
+                point.x - geometry.targetCenter.x,
+                point.y - geometry.targetCenter.y
+            )
+            if targetDistance <= geometry.targetRadius + tolerance {
+                return true
+            }
+            guard let endpoints = magnifierConnectorEndpoints else { return false }
+            return Self.distance(from: point, toSegment: endpoints.start, endpoints.end)
+                <= tolerance + Self.magnifierStrokeWidth / 2
         default:
             return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         }
     }
 
-    /// Resize handles: 8 for rectangle-like tools (including the placed
-    /// magnifier lens), 2 endpoints for lines, arrows and rulers, none for text
-    /// or counters.
+    /// Resize handles: 8 for rectangle-like tools, 2 endpoints for lines,
+    /// arrows and rulers, none for text or counters. A two-circle magnifier
+    /// exposes 8 handles around each circle (source first, target second).
     var handlePoints: [CGPoint] {
         switch kind {
         case .line, .arrow, .ruler:
             return Array(points.prefix(2))
-        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier:
-            let bounds = bounds
-            guard bounds.width > 0 || bounds.height > 0 else { return [] }
-            return [
-                CGPoint(x: bounds.minX, y: bounds.minY),
-                CGPoint(x: bounds.midX, y: bounds.minY),
-                CGPoint(x: bounds.maxX, y: bounds.minY),
-                CGPoint(x: bounds.maxX, y: bounds.midY),
-                CGPoint(x: bounds.maxX, y: bounds.maxY),
-                CGPoint(x: bounds.midX, y: bounds.maxY),
-                CGPoint(x: bounds.minX, y: bounds.maxY),
-                CGPoint(x: bounds.minX, y: bounds.midY),
-            ]
+        case .magnifier:
+            guard magnifierGeometry != nil else { return [] }
+            return Self.handlePoints(for: magnifierSourceRect)
+                + Self.handlePoints(for: magnifierTargetRect)
+        case .rectangle, .blur, .erase, .spotlight, .zoom:
+            return Self.handlePoints(for: bounds)
         default:
             return []
         }
     }
 
+    /// The 8 resize handles around `rect`, clockwise from the top-left corner.
+    static func handlePoints(for rect: CGRect) -> [CGPoint] {
+        guard rect.width > 0 || rect.height > 0 else { return [] }
+        return [
+            CGPoint(x: rect.minX, y: rect.minY),
+            CGPoint(x: rect.midX, y: rect.minY),
+            CGPoint(x: rect.maxX, y: rect.minY),
+            CGPoint(x: rect.maxX, y: rect.midY),
+            CGPoint(x: rect.maxX, y: rect.maxY),
+            CGPoint(x: rect.midX, y: rect.maxY),
+            CGPoint(x: rect.minX, y: rect.maxY),
+            CGPoint(x: rect.minX, y: rect.midY),
+        ]
+    }
+
     func moved(by delta: CGSize) -> Annotation {
         var copy = self
         copy.points = points.map { CGPoint(x: $0.x + delta.width, y: $0.y + delta.height) }
+        if var geometry = copy.magnifierGeometry {
+            geometry.sourceCenter.x += delta.width
+            geometry.sourceCenter.y += delta.height
+            geometry.targetCenter.x += delta.width
+            geometry.targetCenter.y += delta.height
+            copy.magnifierGeometry = geometry
+        }
+        return copy
+    }
+
+    /// Moves only the magnifier's source circle, changing the magnification.
+    func movedMagnifierSource(by delta: CGSize) -> Annotation {
+        guard var geometry = magnifierGeometry else { return self }
+        var copy = self
+        geometry.sourceCenter.x += delta.width
+        geometry.sourceCenter.y += delta.height
+        copy.magnifierGeometry = geometry
+        return copy
+    }
+
+    /// Moves only the magnifier's target circle, changing the magnification.
+    func movedMagnifierTarget(by delta: CGSize) -> Annotation {
+        guard var geometry = magnifierGeometry else { return self }
+        var copy = self
+        geometry.targetCenter.x += delta.width
+        geometry.targetCenter.y += delta.height
+        copy.magnifierGeometry = geometry
         return copy
     }
 
@@ -264,7 +436,38 @@ struct Annotation: Identifiable, Equatable {
             var copy = self
             copy.points[handleIndex] = point
             return copy
-        case .rectangle, .blur, .erase, .spotlight, .zoom, .magnifier:
+        case .magnifier:
+            guard var geometry = magnifierGeometry else { return self }
+            var copy = self
+
+            if (0..<8).contains(handleIndex) {
+                let handles = Self.handlePoints(for: magnifierSourceRect)
+                guard handles.count == 8 else { return self }
+                let fixed = handles[(handleIndex + 4) % 8]
+                let diameter = hypot(point.x - fixed.x, point.y - fixed.y)
+                geometry.sourceRadius = max(diameter / 2, Self.minimumMagnifierRadius)
+                geometry.sourceCenter = CGPoint(
+                    x: (point.x + fixed.x) / 2,
+                    y: (point.y + fixed.y) / 2
+                )
+            } else if (8..<16).contains(handleIndex) {
+                let handles = Self.handlePoints(for: magnifierTargetRect)
+                guard handles.count == 8 else { return self }
+                let localIndex = handleIndex - 8
+                let fixed = handles[(localIndex + 4) % 8]
+                let diameter = hypot(point.x - fixed.x, point.y - fixed.y)
+                geometry.targetRadius = max(diameter / 2, Self.minimumMagnifierRadius)
+                geometry.targetCenter = CGPoint(
+                    x: (point.x + fixed.x) / 2,
+                    y: (point.y + fixed.y) / 2
+                )
+            } else {
+                return self
+            }
+
+            copy.magnifierGeometry = geometry
+            return copy
+        case .rectangle, .blur, .erase, .spotlight, .zoom:
             guard handleIndex >= 0, handleIndex < 8, points.count >= 2 else { return self }
             let rect = bounds
             var minX = rect.minX

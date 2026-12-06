@@ -1378,7 +1378,7 @@ final class AnnotationTests: XCTestCase {
     }
 
     func testNewToolHandlesAndHitTests() {
-        for kind in [AnnotationKind.blur, .erase, .spotlight, .zoom, .magnifier] {
+        for kind in [AnnotationKind.blur, .erase, .spotlight, .zoom] {
             let annotation = Annotation(
                 kind: kind,
                 points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 60)]
@@ -1387,6 +1387,15 @@ final class AnnotationTests: XCTestCase {
             XCTAssertTrue(annotation.hitTest(CGPoint(x: 50, y: 40), tolerance: 0), "\(kind)")
             XCTAssertFalse(annotation.hitTest(CGPoint(x: 150, y: 40), tolerance: 0), "\(kind)")
         }
+
+        // A legacy `.magnifier` without geometry draws nothing, not a lens.
+        let legacyMagnifier = Annotation(
+            kind: .magnifier,
+            points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 60)]
+        )
+        XCTAssertEqual(legacyMagnifier.handlePoints, [])
+        XCTAssertEqual(legacyMagnifier.bounds, .zero)
+        XCTAssertFalse(legacyMagnifier.hitTest(CGPoint(x: 50, y: 40), tolerance: 0))
     }
 
     func testToolOptionDefaultsAndAnnotationOptions() throws {
@@ -1437,10 +1446,8 @@ final class AnnotationTests: XCTestCase {
 
         state.zoomFactor = 0.5
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 1.5)
-        XCTAssertEqual(state.makeAnnotation(kind: .magnifier, at: .zero).zoomFactor, 1.5)
         state.zoomFactor = 9
         XCTAssertEqual(state.makeAnnotation(kind: .zoom, at: .zero).zoomFactor, 4)
-        XCTAssertEqual(state.makeAnnotation(kind: .magnifier, at: .zero).zoomFactor, 4)
     }
 
     func testSelectingAnAnnotationSyncsTypeSpecificOptionsOnly() throws {
@@ -1506,11 +1513,15 @@ final class AnnotationTests: XCTestCase {
         state.selectedAnnotationID = zoom.id
         XCTAssertEqual(state.zoomFactor, 3.5)
         state.selectedAnnotationID = magnifier.id
-        XCTAssertEqual(state.zoomFactor, 1.75)
+        XCTAssertEqual(
+            state.zoomFactor,
+            3.5,
+            "the magnifier no longer drives the zoom option"
+        )
         state.selectedAnnotationID = spotlight.id
         XCTAssertEqual(state.spotlightShape, .rectangle)
         state.selectedAnnotationID = arrow.id
-        XCTAssertEqual(state.zoomFactor, 1.75, "unrelated kinds leave options alone")
+        XCTAssertEqual(state.zoomFactor, 3.5, "unrelated kinds leave options alone")
 
         XCTAssertEqual(state.color, chosenColor, "selection never syncs colour")
         XCTAssertEqual(state.width, chosenWidth, "selection never syncs width")
@@ -1559,7 +1570,12 @@ final class AnnotationTests: XCTestCase {
         state.annotations = [magnifier]
         state.selectedAnnotationID = magnifier.id
         state.zoomFactor = 1.5
-        XCTAssertEqual(state.annotations.first?.zoomFactor, 1.5)
+        XCTAssertEqual(
+            state.annotations.first?.zoomFactor,
+            2,
+            "the zoom option no longer edits a magnifier"
+        )
+        XCTAssertEqual(state.magnifierFactor, 2, accuracy: 0.0001)
 
         let spotlight = Annotation(
             kind: .spotlight,
@@ -1571,7 +1587,7 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.annotations.first?.spotlightShape, .rectangle)
 
         XCTAssertFalse(state.canUndo, "option edits stay out of the undo history")
-        XCTAssertGreaterThanOrEqual(repaints, 6)
+        XCTAssertGreaterThanOrEqual(repaints, 5)
     }
 
     func testTextSizeChangeUpdatesBoundsAndHitTesting() throws {
@@ -2936,24 +2952,285 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
-    func testMagnifierToolPlacesA160PointLens() throws {
-        let state = try makeState(width: 400, height: 300)
+    func testMagnifierToolPlacesA160PointSourceWithATwoTimesTarget() throws {
+        let state = try makeState(width: 800, height: 600)
         XCTAssertEqual(EditorTool.magnifier.annotationKind, .magnifier)
 
-        let lens = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 150))
-        XCTAssertEqual(lens.kind, .magnifier)
-        XCTAssertEqual(lens.points, [CGPoint(x: 120, y: 70), CGPoint(x: 280, y: 230)])
-        XCTAssertEqual(lens.bounds, CGRect(x: 120, y: 70, width: 160, height: 160))
-        XCTAssertEqual(lens.zoomFactor, 2)
-        XCTAssertEqual(lens.handlePoints.count, 8)
-        XCTAssertTrue(lens.usesSquareConstraint)
-        XCTAssertTrue(lens.hitTest(CGPoint(x: 200, y: 150), tolerance: 0))
-        XCTAssertFalse(lens.hitTest(CGPoint(x: 20, y: 20), tolerance: 0))
+        let magnifier = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 300))
+        XCTAssertEqual(magnifier.kind, .magnifier)
+        XCTAssertTrue(magnifier.points.isEmpty, "the two-circle magnifier has no legacy points")
 
-        let moved = lens.moved(by: CGSize(width: 10, height: 20))
-        XCTAssertEqual(moved.bounds, CGRect(x: 130, y: 90, width: 160, height: 160))
-        let resized = lens.resized(handleIndex: 4, to: CGPoint(x: 300, y: 260))
-        XCTAssertEqual(resized.bounds, CGRect(x: 120, y: 70, width: 180, height: 190))
+        let geometry = try XCTUnwrap(magnifier.magnifierGeometry)
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 200, y: 300))
+        XCTAssertEqual(geometry.sourceRadius, 80, "the source diameter is 160 px")
+        XCTAssertEqual(geometry.targetRadius, 160, "the target is 2x the source")
+        XCTAssertEqual(geometry.targetCenter, CGPoint(x: 464, y: 300))
+        XCTAssertEqual(magnifier.magnificationFactor, 2, accuracy: 0.0001)
+
+        XCTAssertEqual(
+            magnifier.magnifierSourceRect,
+            CGRect(x: 120, y: 220, width: 160, height: 160)
+        )
+        XCTAssertEqual(
+            magnifier.magnifierTargetRect,
+            CGRect(x: 304, y: 140, width: 320, height: 320)
+        )
+        XCTAssertEqual(
+            magnifier.bounds,
+            magnifier.magnifierSourceRect.union(magnifier.magnifierTargetRect)
+        )
+        XCTAssertEqual(magnifier.handlePoints.count, 16, "8 handles per circle")
+        XCTAssertTrue(magnifier.usesSquareConstraint)
+    }
+
+    func testMagnifierDefaultGeometryDerivesTheTargetFromTheRadii() {
+        let geometry = Annotation.defaultMagnifierGeometry(
+            sourceCenter: CGPoint(x: 200, y: 150)
+        )
+
+        XCTAssertEqual(geometry.sourceRadius, 80, accuracy: 0.0001)
+        XCTAssertEqual(geometry.targetRadius, 160, accuracy: 0.0001)
+        XCTAssertEqual(geometry.targetCenter.y, 150, accuracy: 0.0001)
+        XCTAssertEqual(
+            geometry.targetCenter.x,
+            200 + 80 + Annotation.defaultMagnifierGap + 160,
+            accuracy: 0.0001,
+            "the target starts to the right of the source, separated by the gap"
+        )
+
+        let annotation = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+        XCTAssertEqual(annotation.magnificationFactor, 2, accuracy: 0.0001)
+        XCTAssertEqual(
+            annotation.bounds,
+            CGRect(x: 120, y: -10, width: 504, height: 320)
+        )
+
+        // A tiny or non-positive factor still magnifies a little.
+        let tiny = Annotation.defaultMagnifierGeometry(
+            sourceCenter: .zero,
+            sourceDiameter: 0,
+            factor: 0
+        )
+        XCTAssertEqual(tiny.sourceRadius, Annotation.minimumMagnifierRadius)
+        XCTAssertEqual(
+            tiny.targetRadius,
+            Annotation.minimumMagnifierRadius * 0.1,
+            accuracy: 0.0001
+        )
+    }
+
+    func testMagnifierGeometryClampsTheTargetInsideTheImage() {
+        let geometry = Annotation.defaultMagnifierGeometry(
+            sourceCenter: CGPoint(x: 10, y: 10),
+            imageSize: CGSize(width: 300, height: 300)
+        )
+
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 10, y: 10))
+        XCTAssertEqual(geometry.targetRadius, 160, accuracy: 0.0001)
+        XCTAssertEqual(
+            geometry.targetCenter,
+            CGPoint(x: 160, y: 160),
+            "the target centre is pulled inside the image where it fits"
+        )
+
+        // A roomy image leaves the derived x untouched; y still keeps the
+        // target circle inside the top edge.
+        let roomy = Annotation.defaultMagnifierGeometry(
+            sourceCenter: CGPoint(x: 10, y: 10),
+            imageSize: CGSize(width: 1000, height: 1000)
+        )
+        XCTAssertEqual(roomy.targetCenter, CGPoint(x: 274, y: 160))
+    }
+
+    func testMagnifierHitTestingCoversBothCirclesAndTheConnector() {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        XCTAssertEqual(
+            magnifier.magnifierConnectorEndpoints?.start,
+            CGPoint(x: 140, y: 100)
+        )
+        XCTAssertEqual(
+            magnifier.magnifierConnectorEndpoints?.end,
+            CGPoint(x: 220, y: 100)
+        )
+
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 100, y: 100), tolerance: 0), "source centre")
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 100, y: 60), tolerance: 0), "source edge")
+        XCTAssertFalse(magnifier.hitTest(CGPoint(x: 100, y: 58), tolerance: 0))
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 300, y: 100), tolerance: 0), "target centre")
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 300, y: 20), tolerance: 0), "target edge")
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 180, y: 100), tolerance: 0), "connector")
+        XCTAssertTrue(
+            magnifier.hitTest(CGPoint(x: 180, y: 101), tolerance: 0),
+            "the connector is 3 px wide"
+        )
+        XCTAssertFalse(magnifier.hitTest(CGPoint(x: 180, y: 103), tolerance: 0))
+        XCTAssertFalse(magnifier.hitTest(CGPoint(x: 10, y: 10), tolerance: 0))
+
+        // Tolerance expands both the rings and the connector.
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 180, y: 105), tolerance: 4))
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 100, y: 55), tolerance: 5))
+        XCTAssertFalse(magnifier.hitTest(CGPoint(x: 100, y: 54), tolerance: 5))
+    }
+
+    func testMagnifierMovesBothCirclesOrOneAtATime() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        let moved = magnifier.moved(by: CGSize(width: 10, height: 20))
+        XCTAssertEqual(moved.magnifierGeometry?.sourceCenter, CGPoint(x: 110, y: 120))
+        XCTAssertEqual(moved.magnifierGeometry?.targetCenter, CGPoint(x: 310, y: 120))
+        XCTAssertEqual(moved.magnifierGeometry?.sourceRadius, 40)
+        XCTAssertEqual(moved.magnifierGeometry?.targetRadius, 80)
+
+        let sourceMoved = magnifier.movedMagnifierSource(by: CGSize(width: -5, height: 0))
+        XCTAssertEqual(sourceMoved.magnifierGeometry?.sourceCenter, CGPoint(x: 95, y: 100))
+        XCTAssertEqual(sourceMoved.magnifierGeometry?.targetCenter, CGPoint(x: 300, y: 100))
+
+        let targetMoved = magnifier.movedMagnifierTarget(by: CGSize(width: 0, height: 10))
+        XCTAssertEqual(targetMoved.magnifierGeometry?.sourceCenter, CGPoint(x: 100, y: 100))
+        XCTAssertEqual(targetMoved.magnifierGeometry?.targetCenter, CGPoint(x: 300, y: 110))
+    }
+
+    func testMagnifierResizingEachCircleLeavesTheOtherAlone() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        // Handle 4 is the source circle's bottom-right; its opposite (0) is
+        // fixed at (60, 60).
+        let sourceResized = magnifier.resized(handleIndex: 4, to: CGPoint(x: 180, y: 180))
+        let sourceGeometry = try XCTUnwrap(sourceResized.magnifierGeometry)
+        XCTAssertEqual(sourceGeometry.sourceCenter.x, 120, accuracy: 0.0001)
+        XCTAssertEqual(sourceGeometry.sourceCenter.y, 120, accuracy: 0.0001)
+        XCTAssertEqual(sourceGeometry.sourceRadius, hypot(120, 120) / 2, accuracy: 0.0001)
+        XCTAssertEqual(
+            sourceGeometry.targetCenter,
+            geometry.targetCenter,
+            "resizing the source never resizes the target"
+        )
+        XCTAssertEqual(sourceGeometry.targetRadius, geometry.targetRadius)
+
+        // Handle 12 is the target circle's bottom-right; its opposite (8) is
+        // fixed at (220, 20).
+        let targetResized = magnifier.resized(handleIndex: 12, to: CGPoint(x: 400, y: 200))
+        let targetGeometry = try XCTUnwrap(targetResized.magnifierGeometry)
+        XCTAssertEqual(targetGeometry.targetCenter.x, 310, accuracy: 0.0001)
+        XCTAssertEqual(targetGeometry.targetCenter.y, 110, accuracy: 0.0001)
+        XCTAssertEqual(targetGeometry.targetRadius, hypot(180, 180) / 2, accuracy: 0.0001)
+        XCTAssertEqual(targetGeometry.sourceCenter, geometry.sourceCenter)
+        XCTAssertEqual(
+            targetGeometry.sourceRadius,
+            geometry.sourceRadius,
+            "resizing the target never resizes the source"
+        )
+
+        // Collapsing a circle clamps the radius at the documented minimum.
+        let collapsed = magnifier.resized(handleIndex: 0, to: CGPoint(x: 140, y: 140))
+        XCTAssertEqual(
+            try XCTUnwrap(collapsed.magnifierGeometry).sourceRadius,
+            Annotation.minimumMagnifierRadius,
+            accuracy: 0.0001
+        )
+    }
+
+    func testMagnifierFactorFollowsTheSelectedGeometry() throws {
+        let state = try makeState(width: 800, height: 600)
+        XCTAssertEqual(
+            state.magnifierFactor,
+            Annotation.defaultMagnifierFactor,
+            accuracy: 0.0001,
+            "no selection falls back to the default factor"
+        )
+
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [rectangle]
+        state.selectedAnnotationID = rectangle.id
+        XCTAssertEqual(
+            state.magnifierFactor,
+            Annotation.defaultMagnifierFactor,
+            accuracy: 0.0001
+        )
+
+        let magnifier = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 300))
+        state.add(magnifier)
+        XCTAssertEqual(state.magnifierFactor, 2, accuracy: 0.0001)
+
+        var tripled = magnifier
+        tripled.magnifierGeometry = Annotation.defaultMagnifierGeometry(
+            sourceCenter: CGPoint(x: 200, y: 300),
+            factor: 3,
+            imageSize: state.imageSize
+        )
+        state.update(tripled)
+        XCTAssertEqual(state.magnifierFactor, 3, accuracy: 0.0001)
+
+        // A magnifier without geometry also falls back.
+        var legacy = magnifier
+        legacy.magnifierGeometry = nil
+        state.update(legacy)
+        XCTAssertEqual(
+            state.magnifierFactor,
+            Annotation.defaultMagnifierFactor,
+            accuracy: 0.0001
+        )
+    }
+
+    func testSelectingAMagnifierLeavesTheZoomFactorAlone() throws {
+        let state = try makeState(width: 800, height: 600)
+        state.zoomFactor = 2.5
+
+        var magnifier = state.makeAnnotation(kind: .magnifier, at: CGPoint(x: 200, y: 300))
+        var geometry = try XCTUnwrap(magnifier.magnifierGeometry)
+        geometry.targetRadius = geometry.sourceRadius * 3
+        magnifier.magnifierGeometry = geometry
+        state.add(magnifier)
+
+        XCTAssertEqual(
+            state.zoomFactor,
+            2.5,
+            "selecting a magnifier no longer writes its factor into the zoom option"
+        )
+        XCTAssertEqual(state.magnifierFactor, 3, accuracy: 0.0001)
+
+        state.zoomFactor = 4
+        XCTAssertEqual(
+            state.annotations.first?.magnifierGeometry,
+            geometry,
+            "changing the zoom option leaves the magnifier geometry alone"
+        )
+    }
+
+    func testMagnifierDestinationRectMapsTheSourceOntoTheTarget() {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 50, y: 50),
+            sourceRadius: 25,
+            targetCenter: CGPoint(x: 150, y: 50),
+            targetRadius: 50
+        )
+
+        XCTAssertEqual(
+            AnnotationRenderer.magnifierDestinationRect(
+                imageSize: CGSize(width: 100, height: 100),
+                geometry: geometry
+            ),
+            CGRect(x: 50, y: -50, width: 200, height: 200)
+        )
     }
 
     func testMagnifierTinyDragFallsBackByTheShortestSide() {
@@ -2974,23 +3251,35 @@ final class AnnotationTests: XCTestCase {
         ))
     }
 
-    func testMagnifierAnnotationIsExportedAsALens() throws {
-        let state = try makeState(width: 100, height: 100) { context in
+    func testMagnifierExportMagnifiesTheSourceInsideTheTarget() throws {
+        let state = try makeState(width: 400, height: 200) { context in
+            // A 4 px red dot at top-left (80, 90): the context is bottom-left,
+            // so y = 200 - 92 = 108.
             context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
-            context.fill(CGRect(x: 44, y: 44, width: 4, height: 4))
+            context.fill(CGRect(x: 78, y: 108, width: 4, height: 4))
         }
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 50,
+            targetCenter: CGPoint(x: 250, y: 100),
+            targetRadius: 100
+        )
         state.annotations = [Annotation(
             kind: .magnifier,
-            points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 80)],
-            zoomFactor: 2
+            color: .black,
+            magnifierGeometry: geometry
         )]
 
         let image = state.render()
 
-        // Same lens mapping as the zoom test: the red dot appears magnified
-        // inside the circle, and the untouched image stays white outside.
-        XCTAssertTrue(isRed(pixel(image, x: 40, y: 56)))
-        XCTAssertGreaterThan(pixel(image, x: 5, y: 5).r, 245)
+        // 2x maps the source dot at (80, 90) to (210, 80) inside the target.
+        XCTAssertTrue(isRed(pixel(image, x: 210, y: 80)), "the dot appears magnified in the target")
+        XCTAssertTrue(
+            isRed(pixel(image, x: 80, y: 90)),
+            "the source circle keeps the untouched image underneath"
+        )
+        XCTAssertGreaterThan(pixel(image, x: 20, y: 20).r, 245, "outside both circles is unchanged")
+        XCTAssertGreaterThan(pixel(image, x: 380, y: 20).r, 245)
     }
 
     func testBlurChangesOnlyItsRegionAndLeavesAnnotationsCrisp() throws {

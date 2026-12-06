@@ -31,8 +31,9 @@ enum AnnotationRenderer {
         }
     }
 
-    /// Draws the transient magnifier preview that follows the cursor. Placed
-    /// `.magnifier` annotations use `drawZoom` and do export.
+    /// Draws the transient two-circle magnifier preview that follows the
+    /// cursor. Placed `.magnifier` annotations use the same geometry and
+    /// rendering but keep the annotation colour.
     static func drawMagnifier(
         at point: CGPoint,
         image: CGImage,
@@ -41,31 +42,20 @@ enum AnnotationRenderer {
         in context: CGContext
     ) {
         guard radius > 0 else { return }
-        let circle = CGRect(
-            x: point.x - radius,
-            y: point.y - radius,
-            width: radius * 2,
-            height: radius * 2
-        )
         let imageSize = CGSize(width: image.width, height: image.height)
-
-        context.saveGState()
-        context.addEllipse(in: circle)
-        context.clip()
-        drawImageUpright(
-            image,
-            in: zoomDestinationRect(
-                imageSize: imageSize,
-                lensCenter: point,
-                factor: max(factor, 0.1)
-            ),
+        let geometry = Annotation.defaultMagnifierGeometry(
+            sourceCenter: point,
+            sourceDiameter: radius * 2,
+            factor: factor,
+            imageSize: imageSize
+        )
+        drawTwoCircleMagnifier(
+            geometry: geometry,
+            color: NSColor.controlAccentColor,
+            connector: Annotation.magnifierConnectorEndpoints(for: geometry),
+            image: image,
             in: context
         )
-        context.restoreGState()
-
-        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-        context.setLineWidth(1)
-        context.strokeEllipse(in: circle)
     }
 
     // MARK: - Shapes
@@ -97,8 +87,10 @@ enum AnnotationRenderer {
             drawErase(annotation, imageSize: imageSize, in: context)
         case .spotlight:
             drawSpotlight(annotation, imageSize: imageSize, in: context)
-        case .zoom, .magnifier:
+        case .zoom:
             drawZoom(annotation, image: image, in: context)
+        case .magnifier:
+            drawMagnifier(annotation, image: image, in: context)
         }
     }
 
@@ -404,6 +396,93 @@ enum AnnotationRenderer {
         context.setStrokeColor(border.cgColor)
         context.setLineWidth(3)
         context.strokeEllipse(in: circle)
+    }
+
+    // MARK: - Magnifier
+
+    private static func drawMagnifier(
+        _ annotation: Annotation,
+        image: CGImage,
+        in context: CGContext
+    ) {
+        guard let geometry = annotation.magnifierGeometry else { return }
+        let color = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
+        drawTwoCircleMagnifier(
+            geometry: geometry,
+            color: color.withAlphaComponent(color.alphaComponent * annotation.opacity),
+            connector: annotation.magnifierConnectorEndpoints,
+            image: image,
+            in: context
+        )
+    }
+
+    /// Draws the connector, the source ring, the magnified image clipped to the
+    /// target circle and the target ring, in that order.
+    private static func drawTwoCircleMagnifier(
+        geometry: Annotation.MagnifierGeometry,
+        color: NSColor,
+        connector: (start: CGPoint, end: CGPoint)?,
+        image: CGImage,
+        in context: CGContext
+    ) {
+        let sourceRect = CGRect(
+            x: geometry.sourceCenter.x - geometry.sourceRadius,
+            y: geometry.sourceCenter.y - geometry.sourceRadius,
+            width: geometry.sourceRadius * 2,
+            height: geometry.sourceRadius * 2
+        )
+        let targetRect = CGRect(
+            x: geometry.targetCenter.x - geometry.targetRadius,
+            y: geometry.targetCenter.y - geometry.targetRadius,
+            width: geometry.targetRadius * 2,
+            height: geometry.targetRadius * 2
+        )
+        let imageSize = CGSize(width: image.width, height: image.height)
+
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(Annotation.magnifierStrokeWidth)
+        context.setLineCap(.round)
+
+        if let connector {
+            context.beginPath()
+            context.move(to: connector.start)
+            context.addLine(to: connector.end)
+            context.strokePath()
+        }
+
+        // The source ring draws no content: the real image and any earlier
+        // annotations stay visible beneath it.
+        context.strokeEllipse(in: sourceRect)
+
+        context.saveGState()
+        context.addEllipse(in: targetRect)
+        context.clip()
+        drawImageUpright(
+            image,
+            in: magnifierDestinationRect(imageSize: imageSize, geometry: geometry),
+            in: context
+        )
+        context.restoreGState()
+
+        context.strokeEllipse(in: targetRect)
+    }
+
+    /// The image rect that maps the source circle exactly onto the target
+    /// circle when drawn beneath the target clip.
+    static func magnifierDestinationRect(
+        imageSize: CGSize,
+        geometry: Annotation.MagnifierGeometry
+    ) -> CGRect {
+        let scale = geometry.targetRadius / max(geometry.sourceRadius, 0.1)
+        return CGRect(
+            x: geometry.targetCenter.x - geometry.sourceCenter.x * scale,
+            y: geometry.targetCenter.y - geometry.sourceCenter.y * scale,
+            width: imageSize.width * scale,
+            height: imageSize.height * scale
+        )
     }
 
     // MARK: - Helpers
