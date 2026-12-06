@@ -212,7 +212,6 @@ final class EditorState {
             return Annotation(
                 kind: .magnifier,
                 color: color,
-                lineWidth: width,
                 magnifierGeometry: Annotation.defaultMagnifierGeometry(
                     sourceCenter: point,
                     imageSize: imageSize

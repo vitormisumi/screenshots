@@ -3112,13 +3112,14 @@ final class AnnotationTests: XCTestCase {
         )
         let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
 
-        // Handle 4 is the source circle's bottom-right; its opposite (0) is
-        // fixed at (60, 60).
+        // Handle 4 is the source circle's bottom-right corner; its opposite
+        // (0) is fixed at (60, 60). A corner drag uses the square side, not
+        // the diagonal.
         let sourceResized = magnifier.resized(handleIndex: 4, to: CGPoint(x: 180, y: 180))
         let sourceGeometry = try XCTUnwrap(sourceResized.magnifierGeometry)
         XCTAssertEqual(sourceGeometry.sourceCenter.x, 120, accuracy: 0.0001)
         XCTAssertEqual(sourceGeometry.sourceCenter.y, 120, accuracy: 0.0001)
-        XCTAssertEqual(sourceGeometry.sourceRadius, hypot(120, 120) / 2, accuracy: 0.0001)
+        XCTAssertEqual(sourceGeometry.sourceRadius, 60, accuracy: 0.0001)
         XCTAssertEqual(
             sourceGeometry.targetCenter,
             geometry.targetCenter,
@@ -3126,13 +3127,13 @@ final class AnnotationTests: XCTestCase {
         )
         XCTAssertEqual(sourceGeometry.targetRadius, geometry.targetRadius)
 
-        // Handle 12 is the target circle's bottom-right; its opposite (8) is
-        // fixed at (220, 20).
+        // Handle 12 is the target circle's bottom-right corner; its opposite
+        // (8) is fixed at (220, 20).
         let targetResized = magnifier.resized(handleIndex: 12, to: CGPoint(x: 400, y: 200))
         let targetGeometry = try XCTUnwrap(targetResized.magnifierGeometry)
         XCTAssertEqual(targetGeometry.targetCenter.x, 310, accuracy: 0.0001)
         XCTAssertEqual(targetGeometry.targetCenter.y, 110, accuracy: 0.0001)
-        XCTAssertEqual(targetGeometry.targetRadius, hypot(180, 180) / 2, accuracy: 0.0001)
+        XCTAssertEqual(targetGeometry.targetRadius, 90, accuracy: 0.0001)
         XCTAssertEqual(targetGeometry.sourceCenter, geometry.sourceCenter)
         XCTAssertEqual(
             targetGeometry.sourceRadius,
@@ -3146,6 +3147,136 @@ final class AnnotationTests: XCTestCase {
             try XCTUnwrap(collapsed.magnifierGeometry).sourceRadius,
             Annotation.minimumMagnifierRadius,
             accuracy: 0.0001
+        )
+    }
+
+    func testMagnifierCornerResizeAtRestLeavesTheCircleUnchanged() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        for index in [0, 2, 4, 6] {
+            let handle = magnifier.handlePoints[index]
+            let resized = try XCTUnwrap(
+                magnifier.resized(handleIndex: index, to: handle).magnifierGeometry
+            )
+            XCTAssertEqual(
+                resized.sourceCenter,
+                geometry.sourceCenter,
+                "source corner \(index) does not jump"
+            )
+            XCTAssertEqual(resized.sourceRadius, geometry.sourceRadius, accuracy: 0.0001)
+            XCTAssertEqual(resized.targetCenter, geometry.targetCenter)
+            XCTAssertEqual(resized.targetRadius, geometry.targetRadius)
+        }
+
+        for index in [8, 10, 12, 14] {
+            let handle = magnifier.handlePoints[index]
+            let resized = try XCTUnwrap(
+                magnifier.resized(handleIndex: index, to: handle).magnifierGeometry
+            )
+            XCTAssertEqual(
+                resized.targetCenter,
+                geometry.targetCenter,
+                "target corner \(index) does not jump"
+            )
+            XCTAssertEqual(resized.targetRadius, geometry.targetRadius, accuracy: 0.0001)
+            XCTAssertEqual(resized.sourceCenter, geometry.sourceCenter)
+            XCTAssertEqual(resized.sourceRadius, geometry.sourceRadius)
+        }
+    }
+
+    func testMagnifierCornerResizeUsesTheSquareSide() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        // Handle 0 sits at (60, 60); its opposite corner (4) is fixed at
+        // (140, 140). Dragging out to (40, 40) gives a side of 100, so the
+        // radius is 50 and the centre sits 50 back from the fixed corner.
+        let outward = try XCTUnwrap(
+            magnifier.resized(handleIndex: 0, to: CGPoint(x: 40, y: 40)).magnifierGeometry
+        )
+        XCTAssertEqual(outward.sourceRadius, 50, accuracy: 0.0001)
+        XCTAssertEqual(outward.sourceCenter, CGPoint(x: 90, y: 90))
+
+        // A non-square drag takes the larger axis as the side.
+        let stretched = try XCTUnwrap(
+            magnifier.resized(handleIndex: 4, to: CGPoint(x: 200, y: 180)).magnifierGeometry
+        )
+        XCTAssertEqual(stretched.sourceRadius, 70, accuracy: 0.0001)
+        XCTAssertEqual(stretched.sourceCenter, CGPoint(x: 130, y: 130))
+    }
+
+    func testMagnifierEdgeResizeKeepsTheFixedEdgeMidpoint() throws {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 300, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        // Handle 5 is the source's bottom edge midpoint at (100, 140); its
+        // opposite (1) is fixed at (100, 60). The distance is the diameter.
+        let resized = try XCTUnwrap(
+            magnifier.resized(handleIndex: 5, to: CGPoint(x: 100, y: 220)).magnifierGeometry
+        )
+        XCTAssertEqual(resized.sourceRadius, 80, accuracy: 0.0001)
+        XCTAssertEqual(resized.sourceCenter, CGPoint(x: 100, y: 140))
+        XCTAssertEqual(resized.targetCenter, geometry.targetCenter)
+        XCTAssertEqual(resized.targetRadius, geometry.targetRadius)
+    }
+
+    func testMagnifierOverlappingCirclesHaveNoConnector() {
+        let geometry = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 150, y: 100),
+            targetRadius: 80
+        )
+        let magnifier = Annotation(kind: .magnifier, magnifierGeometry: geometry)
+
+        XCTAssertNil(magnifier.magnifierConnectorEndpoints)
+        XCTAssertNil(Annotation.magnifierConnectorEndpoints(for: geometry))
+
+        // Both circles still hit-test normally without a connector.
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 100, y: 100), tolerance: 0))
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 150, y: 100), tolerance: 0))
+        XCTAssertTrue(magnifier.hitTest(CGPoint(x: 100, y: 55), tolerance: 0))
+        XCTAssertFalse(magnifier.hitTest(CGPoint(x: 100, y: 30), tolerance: 0))
+
+        // Touching circles have no connector either.
+        let touching = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 180, y: 100),
+            targetRadius: 40
+        )
+        XCTAssertNil(Annotation.magnifierConnectorEndpoints(for: touching))
+
+        // A small gap brings the connector back.
+        let apart = Annotation.MagnifierGeometry(
+            sourceCenter: CGPoint(x: 100, y: 100),
+            sourceRadius: 40,
+            targetCenter: CGPoint(x: 190, y: 100),
+            targetRadius: 40
+        )
+        XCTAssertEqual(
+            Annotation.magnifierConnectorEndpoints(for: apart)?.start,
+            CGPoint(x: 140, y: 100)
+        )
+        XCTAssertEqual(
+            Annotation.magnifierConnectorEndpoints(for: apart)?.end,
+            CGPoint(x: 150, y: 100)
         )
     }
 

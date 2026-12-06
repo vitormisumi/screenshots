@@ -250,14 +250,15 @@ struct Annotation: Identifiable, Equatable {
     }
 
     /// Connector endpoints for a bare geometry, so the renderer's cursor
-    /// preview can share the same derivation.
+    /// preview can share the same derivation. Returns nil when the circles
+    /// overlap or touch, where there is no visible connector segment.
     static func magnifierConnectorEndpoints(
         for geometry: MagnifierGeometry
     ) -> (start: CGPoint, end: CGPoint)? {
         let dx = geometry.targetCenter.x - geometry.sourceCenter.x
         let dy = geometry.targetCenter.y - geometry.sourceCenter.y
         let length = hypot(dx, dy)
-        guard length > 0 else { return nil }
+        guard length > geometry.sourceRadius + geometry.targetRadius else { return nil }
         let ux = dx / length
         let uy = dy / length
         return (
@@ -409,7 +410,8 @@ struct Annotation: Identifiable, Equatable {
         return copy
     }
 
-    /// Moves only the magnifier's source circle, changing the magnification.
+    /// Moves only the magnifier's source circle. The radii are unchanged, so
+    /// the magnification is unchanged too.
     func movedMagnifierSource(by delta: CGSize) -> Annotation {
         guard var geometry = magnifierGeometry else { return self }
         var copy = self
@@ -419,7 +421,8 @@ struct Annotation: Identifiable, Equatable {
         return copy
     }
 
-    /// Moves only the magnifier's target circle, changing the magnification.
+    /// Moves only the magnifier's target circle. The radii are unchanged, so
+    /// the magnification is unchanged too.
     func movedMagnifierTarget(by delta: CGSize) -> Annotation {
         guard var geometry = magnifierGeometry else { return self }
         var copy = self
@@ -441,26 +444,25 @@ struct Annotation: Identifiable, Equatable {
             var copy = self
 
             if (0..<8).contains(handleIndex) {
-                let handles = Self.handlePoints(for: magnifierSourceRect)
-                guard handles.count == 8 else { return self }
-                let fixed = handles[(handleIndex + 4) % 8]
-                let diameter = hypot(point.x - fixed.x, point.y - fixed.y)
-                geometry.sourceRadius = max(diameter / 2, Self.minimumMagnifierRadius)
-                geometry.sourceCenter = CGPoint(
-                    x: (point.x + fixed.x) / 2,
-                    y: (point.y + fixed.y) / 2
-                )
+                guard let resized = Self.resizedMagnifierCircle(
+                    handleIndex: handleIndex,
+                    rect: magnifierSourceRect,
+                    to: point
+                ) else {
+                    return self
+                }
+                geometry.sourceCenter = resized.center
+                geometry.sourceRadius = resized.radius
             } else if (8..<16).contains(handleIndex) {
-                let handles = Self.handlePoints(for: magnifierTargetRect)
-                guard handles.count == 8 else { return self }
-                let localIndex = handleIndex - 8
-                let fixed = handles[(localIndex + 4) % 8]
-                let diameter = hypot(point.x - fixed.x, point.y - fixed.y)
-                geometry.targetRadius = max(diameter / 2, Self.minimumMagnifierRadius)
-                geometry.targetCenter = CGPoint(
-                    x: (point.x + fixed.x) / 2,
-                    y: (point.y + fixed.y) / 2
-                )
+                guard let resized = Self.resizedMagnifierCircle(
+                    handleIndex: handleIndex - 8,
+                    rect: magnifierTargetRect,
+                    to: point
+                ) else {
+                    return self
+                }
+                geometry.targetCenter = resized.center
+                geometry.targetRadius = resized.radius
             } else {
                 return self
             }
@@ -496,6 +498,47 @@ struct Annotation: Identifiable, Equatable {
         default:
             return self
         }
+    }
+
+    /// Resizes one magnifier circle from a handle drag. Corner handles define
+    /// a square side against the fixed opposite corner; edge handles use the
+    /// distance to the fixed opposite edge midpoint as a diameter. The other
+    /// circle is never touched.
+    private static func resizedMagnifierCircle(
+        handleIndex: Int,
+        rect: CGRect,
+        to point: CGPoint
+    ) -> (center: CGPoint, radius: CGFloat)? {
+        let handles = handlePoints(for: rect)
+        guard handles.count == 8 else { return nil }
+        let fixed = handles[(handleIndex + 4) % 8]
+        let dx = point.x - fixed.x
+        let dy = point.y - fixed.y
+
+        if handleIndex.isMultiple(of: 2) {
+            // Corner: the opposite corner is fixed and the drag is one side of
+            // the square, snapped to the larger axis.
+            let side = max(abs(dx), abs(dy))
+            let signX: CGFloat = dx < 0 ? -1 : 1
+            let signY: CGFloat = dy < 0 ? -1 : 1
+            return (
+                center: CGPoint(
+                    x: fixed.x + signX * side / 2,
+                    y: fixed.y + signY * side / 2
+                ),
+                radius: max(side / 2, minimumMagnifierRadius)
+            )
+        }
+
+        // Edge: the fixed opposite edge midpoint and the drag are the diameter.
+        let diameter = hypot(dx, dy)
+        return (
+            center: CGPoint(
+                x: (point.x + fixed.x) / 2,
+                y: (point.y + fixed.y) / 2
+            ),
+            radius: max(diameter / 2, minimumMagnifierRadius)
+        )
     }
 
     // MARK: - Tool-specific geometry
