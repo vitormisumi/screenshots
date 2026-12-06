@@ -64,6 +64,8 @@ final class CanvasView: NSView {
         case none
         case drawing
         case moving
+        case movingMagnifierSource
+        case movingMagnifierTarget
         case resizing(Int)
     }
 
@@ -295,11 +297,9 @@ final class CanvasView: NSView {
            point.x >= 0, point.y >= 0,
            point.x <= layout.imageSize.width,
            point.y <= layout.imageSize.height {
-            AnnotationRenderer.drawMagnifier(
+            AnnotationRenderer.drawMagnifierPreview(
                 at: point,
                 image: magnifier.image,
-                radius: 56 / max(layout.scale, 0.0001),
-                factor: state.zoomFactor,
                 in: context
             )
         }
@@ -367,14 +367,17 @@ final class CanvasView: NSView {
 
     /// Draws the selection chrome for one annotation. Counters get no accent
     /// outline and no handles: the chrome is a small white rounded square on
-    /// the click anchor. Exposed so a bitmap-context test can exercise the same
-    /// path the canvas uses.
+    /// the click anchor. A magnifier gets one accent ring per circle instead of
+    /// its union bounds, plus a handle for each of the 16 handle points.
+    /// Exposed so a bitmap-context test can exercise the same path the canvas
+    /// uses; the return value is the number of handles visited.
+    @discardableResult
     static func drawSelection(
         for annotation: Annotation,
         in context: CGContext,
         scale: CGFloat,
         backingScale: CGFloat
-    ) {
+    ) -> Int {
         if !drawsSelectionOutline(for: annotation.kind) {
             drawCounterAnchorMarker(
                 anchor: annotation.counterAnchor,
@@ -382,21 +385,27 @@ final class CanvasView: NSView {
                 backingScale: backingScale,
                 in: context
             )
-            return
+            return 0
         }
 
         let bounds = annotation.bounds
-        guard bounds.width > 0 || bounds.height > 0 else { return }
+        guard bounds.width > 0 || bounds.height > 0 else { return 0 }
 
         context.saveGState()
         let accent = NSColor.controlAccentColor
         let pixel = 1 / (scale * max(backingScale, 1))
         context.setStrokeColor(accent.cgColor)
         context.setLineWidth(pixel)
-        context.stroke(bounds)
+        if annotation.kind == .magnifier, annotation.magnifierGeometry != nil {
+            context.strokeEllipse(in: annotation.magnifierSourceRect)
+            context.strokeEllipse(in: annotation.magnifierTargetRect)
+        } else {
+            context.stroke(bounds)
+        }
 
         let handleSize = 7 / scale
         context.setFillColor(NSColor.white.cgColor)
+        var drawnHandles = 0
         for handle in annotation.handlePoints {
             let rect = CGRect(
                 x: handle.x - handleSize / 2,
@@ -406,8 +415,10 @@ final class CanvasView: NSView {
             )
             context.fill(rect)
             context.stroke(rect)
+            drawnHandles += 1
         }
         context.restoreGState()
+        return drawnHandles
     }
 
     /// A white rounded square with a hairline accent border, centred on the
@@ -628,6 +639,20 @@ final class CanvasView: NSView {
                 height: point.y - dragOrigin.y
             )
             state.update(originalAnnotation.moved(by: delta))
+        case .movingMagnifierSource:
+            guard let originalAnnotation else { break }
+            let delta = CGSize(
+                width: point.x - dragOrigin.x,
+                height: point.y - dragOrigin.y
+            )
+            state.update(originalAnnotation.movedMagnifierSource(by: delta))
+        case .movingMagnifierTarget:
+            guard let originalAnnotation else { break }
+            let delta = CGSize(
+                width: point.x - dragOrigin.x,
+                height: point.y - dragOrigin.y
+            )
+            state.update(originalAnnotation.movedMagnifierTarget(by: delta))
         case .resizing(let handle):
             guard let originalAnnotation else { break }
             state.update(originalAnnotation.resized(handleIndex: handle, to: point))
@@ -645,8 +670,9 @@ final class CanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        var placedKind: AnnotationKind?
         if case .drawing = dragMode {
-            finalizeDrawing()
+            placedKind = finalizeDrawing()
         }
         dragMode = .none
         originalAnnotation = nil
@@ -655,6 +681,15 @@ final class CanvasView: NSView {
         // cancels; closing it here would drop the commit's undo snapshot.
         if Self.shouldEndGestureOnMouseUp(editingTextID: editingTextID) {
             state.endGesture()
+        }
+        if placedKind == .magnifier {
+            // Like the text tool, placing a magnifier hands over to the
+            // pointer so a second press selects or moves the new lens instead
+            // of adding another. Re-derive the hover now: the live preview is
+            // hidden and the cursor must follow the pointer tool.
+            state.tool = .pointer
+            refreshHoverState()
+            window?.invalidateCursorRects(for: self)
         }
         needsDisplay = true
     }
@@ -689,10 +724,64 @@ final class CanvasView: NSView {
         }
 
         if let hit = state.annotations.reversed().first(where: { $0.hitTest(point, tolerance: hitTolerance) }) {
-            beginMoving(hit, at: point)
+            if hit.kind == .magnifier {
+                beginMovingMagnifier(hit, at: point)
+            } else {
+                beginMoving(hit, at: point)
+            }
         } else {
             state.selectedAnnotationID = nil
             dragMode = .none
+        }
+    }
+
+    /// Which part of a two-circle magnifier a body press grabs. The target is
+    /// tested first because it draws on top where the circles overlap; a press
+    /// on either rim within `tolerance` (the canvas hit slop) grabs that
+    /// circle, and anything else moves the pair.
+    enum MagnifierDragTarget: Equatable {
+        case both
+        case source
+        case target
+    }
+
+    static func magnifierDragTarget(
+        at point: CGPoint,
+        in annotation: Annotation,
+        tolerance: CGFloat = 0
+    ) -> MagnifierDragTarget {
+        guard let geometry = annotation.magnifierGeometry else { return .both }
+        let targetDistance = hypot(
+            point.x - geometry.targetCenter.x,
+            point.y - geometry.targetCenter.y
+        )
+        if targetDistance <= geometry.targetRadius + tolerance {
+            return .target
+        }
+        let sourceDistance = hypot(
+            point.x - geometry.sourceCenter.x,
+            point.y - geometry.sourceCenter.y
+        )
+        if sourceDistance <= geometry.sourceRadius + tolerance {
+            return .source
+        }
+        return .both
+    }
+
+    /// Starts moving the part of a magnifier under the press: the target, the
+    /// source, or both circles together.
+    private func beginMovingMagnifier(_ annotation: Annotation, at point: CGPoint) {
+        state.selectedAnnotationID = annotation.id
+        state.beginGesture()
+        originalAnnotation = annotation
+        dragOrigin = point
+        switch Self.magnifierDragTarget(at: point, in: annotation, tolerance: hitTolerance) {
+        case .both:
+            dragMode = .moving
+        case .source:
+            dragMode = .movingMagnifierSource
+        case .target:
+            dragMode = .movingMagnifierTarget
         }
     }
 
@@ -740,6 +829,25 @@ final class CanvasView: NSView {
                 return
             }
             updated.points.append(point)
+        } else if annotation.kind == .magnifier {
+            // The drag rect defines the source circle: the midpoint is its
+            // centre and the shortest side its diameter. A sub-4 px drag keeps
+            // the default 160 px source centred on the press point. The target
+            // is rebuilt so it stays at 2x and clamped inside the image.
+            let rect = Annotation.rect(from: dragOrigin, to: point)
+            if Self.shouldUseDefaultMagnifierRect(for: rect) {
+                updated.magnifierGeometry = Annotation.defaultMagnifierGeometry(
+                    sourceCenter: dragOrigin,
+                    imageSize: state.imageSize
+                )
+            } else {
+                updated.magnifierGeometry = Annotation.defaultMagnifierGeometry(
+                    sourceCenter: CGPoint(x: rect.midX, y: rect.midY),
+                    sourceDiameter: min(rect.width, rect.height),
+                    imageSize: state.imageSize
+                )
+            }
+            updated.points = []
         } else {
             var end = point
             if shift {
@@ -763,29 +871,27 @@ final class CanvasView: NSView {
         min(bounds.width, bounds.height) < 4
     }
 
-    private func finalizeDrawing() {
+    /// Finalizes the in-progress drawing. Returns the kind of the annotation
+    /// that was kept, or nil when it was discarded (highlighter left as a dot,
+    /// empty bounds). Callers use the kind to hand over to the pointer tool
+    /// after a placed magnifier.
+    @discardableResult
+    private func finalizeDrawing() -> AnnotationKind? {
         guard let id = currentAnnotationID,
               let annotation = state.annotations.first(where: { $0.id == id }) else {
-            return
+            return nil
         }
         let bounds = annotation.bounds
-        if annotation.kind == .magnifier {
-            // A click (or a drag whose inscribed circle is sub-4 px) places the
-            // default lens centred on the press point; a real drag keeps the
-            // drawn rect.
-            if Self.shouldUseDefaultMagnifierRect(for: bounds) {
-                var updated = annotation
-                let lens = Annotation.magnifierRect(centeredAt: dragOrigin)
-                updated.points = [lens.origin, CGPoint(x: lens.maxX, y: lens.maxY)]
-                state.update(updated)
-            }
-        } else if annotation.kind == .highlighter {
+        if annotation.kind == .highlighter {
             if annotation.points.count < 2 {
                 state.remove(id: id)
+                return nil
             }
         } else if bounds.width < 1 && bounds.height < 1 {
             state.remove(id: id)
+            return nil
         }
+        return annotation.kind
     }
 
     // MARK: - Text and counter
@@ -1208,18 +1314,23 @@ final class CanvasView: NSView {
         addCursorRect(bounds, cursor: cursor)
     }
 
-    private static func cursor(forHandle index: Int) -> NSCursor {
-        let position: NSCursor.FrameResizePosition
-        switch index {
-        case 0: position = .topLeft
-        case 1: position = .top
-        case 2: position = .topRight
-        case 3: position = .right
-        case 4: position = .bottomRight
-        case 5: position = .bottom
-        case 6: position = .bottomLeft
-        default: position = .left
+    /// Resize position for a handle index, normalised to the 8 positions of one
+    /// circle so the magnifier's target handles (8-15) map like the source's
+    /// (0-7).
+    static func resizePosition(forHandle index: Int) -> NSCursor.FrameResizePosition {
+        switch ((index % 8) + 8) % 8 {
+        case 0: return .topLeft
+        case 1: return .top
+        case 2: return .topRight
+        case 3: return .right
+        case 4: return .bottomRight
+        case 5: return .bottom
+        case 6: return .bottomLeft
+        default: return .left
         }
-        return NSCursor.frameResize(position: position, directions: .all)
+    }
+
+    private static func cursor(forHandle index: Int) -> NSCursor {
+        NSCursor.frameResize(position: resizePosition(forHandle: index), directions: .all)
     }
 }
