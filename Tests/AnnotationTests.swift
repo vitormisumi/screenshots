@@ -3794,6 +3794,43 @@ final class AnnotationTests: XCTestCase {
         XCTAssertGreaterThan(outside.b, 245)
     }
 
+    func testJitteryHighlighterKeepsOneUniformTint() throws {
+        let state = try makeState(width: 440, height: 220)
+        var points: [CGPoint] = []
+        for (index, x) in stride(from: 20, through: 380, by: 4).enumerated() {
+            let offset: CGFloat = index.isMultiple(of: 2) ? 4 : -4
+            points.append(CGPoint(x: CGFloat(x), y: 100 + offset))
+        }
+        state.annotations = [Annotation(
+            kind: .highlighter,
+            points: points,
+            color: annotationYellow,
+            lineWidth: 80,
+            opacity: 0.35
+        )]
+
+        let image = state.render()
+        let bytes = rgbaBytes(of: image)
+
+        // A single 0.35 yellow tint over white has a blue channel near 169. A
+        // stroke outline that composites its own overlap repeatedly drops far
+        // below that in the middle of a jittery run.
+        var minimumBlue = 255
+        for x in stride(from: 60, to: 340, by: 2) {
+            for y in stride(from: 88, through: 112, by: 2) {
+                minimumBlue = min(
+                    minimumBlue,
+                    pixel(bytes, width: image.width, x: x, y: y).b
+                )
+            }
+        }
+        XCTAssertGreaterThanOrEqual(
+            minimumBlue,
+            160,
+            "one highlighter stroke must keep a single tint where its outline overlaps itself"
+        )
+    }
+
     func testLiveHighlighterStillRendersWithTwoPassSmoothing() throws {
         let state = try makeState(width: 200, height: 150)
         let highlighter = Annotation(

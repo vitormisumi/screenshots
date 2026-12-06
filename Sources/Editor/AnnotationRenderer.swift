@@ -207,10 +207,21 @@ enum AnnotationRenderer {
     ) {
         guard let first = annotation.points.first else { return }
 
-        context.saveGState()
-        defer { context.restoreGState() }
+        let color = annotation.color.usingColorSpace(.sRGB) ?? annotation.color
+        let opacity = color.alphaComponent * annotation.opacity
+        let opaque = color.withAlphaComponent(1)
 
-        apply(annotation, to: context)
+        context.saveGState()
+        context.setAlpha(opacity)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer {
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+
+        context.setStrokeColor(opaque.cgColor)
+        context.setFillColor(opaque.cgColor)
+        context.setLineWidth(annotation.lineWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
 
