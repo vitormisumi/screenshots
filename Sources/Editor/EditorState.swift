@@ -11,7 +11,7 @@ final class EditorState {
     static let highlighterOpacity: CGFloat = 0.35
     static let undoLimit = 100
     static let standardStrokeWidthRange: ClosedRange<CGFloat> = 1...40
-    static let highlighterWidthRange: ClosedRange<CGFloat> = 8...96
+    static let highlighterWidthRange: ClosedRange<CGFloat> = 8...192
 
     let image: CGImage
 
@@ -127,7 +127,7 @@ final class EditorState {
 
     /// The stroke-width slider range for the current context. A selected
     /// annotation's kind wins over the active tool, so a selected highlighter
-    /// can be restyled up to 96 px while a selected arrow keeps the standard
+    /// can be restyled up to 192 px while a selected arrow keeps the standard
     /// 1...40 cap even under the highlighter tool. With no selection the
     /// active tool decides.
     var widthRange: ClosedRange<CGFloat> {
@@ -578,7 +578,7 @@ final class EditorState {
         }
 
         // A width chosen under another tool may fall outside the new tool's
-        // range (e.g. 96 px highlighter → 40 px arrow); clamp it without
+        // range (e.g. 192 px highlighter → 40 px arrow); clamp it without
         // touching the selected annotation.
         let range = tool == .highlighter
             ? Self.highlighterWidthRange

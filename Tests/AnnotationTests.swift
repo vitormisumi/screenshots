@@ -649,12 +649,12 @@ final class AnnotationTests: XCTestCase {
     func testWidthRangeIsStandardForOtherToolsAndWidensForTheHighlighter() throws {
         let state = try makeState()
         XCTAssertEqual(EditorState.standardStrokeWidthRange, 1...40)
-        XCTAssertEqual(EditorState.highlighterWidthRange, 8...96)
+        XCTAssertEqual(EditorState.highlighterWidthRange, 8...192)
 
         state.tool = .arrow
         XCTAssertEqual(state.widthRange, 1...40)
         state.tool = .highlighter
-        XCTAssertEqual(state.widthRange, 8...96)
+        XCTAssertEqual(state.widthRange, 8...192)
         state.tool = .text
         XCTAssertEqual(state.widthRange, 1...40)
         state.tool = .pointer
@@ -675,7 +675,7 @@ final class AnnotationTests: XCTestCase {
         state.tool = .arrow
 
         state.selectedAnnotationID = highlighter.id
-        XCTAssertEqual(state.widthRange, 8...96, "a selected highlighter widens the slider")
+        XCTAssertEqual(state.widthRange, 8...192, "a selected highlighter widens the slider")
 
         state.selectedAnnotationID = rectangle.id
         XCTAssertEqual(state.widthRange, 1...40, "other selections fall back to the tool's range")
@@ -696,11 +696,11 @@ final class AnnotationTests: XCTestCase {
     func testSwitchingOutOfTheHighlighterClampsACustomWidthDown() throws {
         let state = try makeState()
         state.tool = .highlighter
-        state.width = 96
+        state.width = 192
 
         state.tool = .arrow
 
-        XCTAssertEqual(state.width, 40, "a 96 px stroke shrinks to the arrow maximum")
+        XCTAssertEqual(state.width, 40, "a 192 px stroke shrinks to the arrow maximum")
     }
 
     func testToolSwitchClampingDoesNotRestyleTheSelection() throws {
@@ -724,8 +724,8 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 8)
         state.width = 96
         XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 96)
-        state.width = 120
-        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 96)
+        state.width = 200
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 192)
     }
 
     func testRestylingASelectedHighlighterClampsTheWidthIntoRange() throws {
@@ -743,8 +743,8 @@ final class AnnotationTests: XCTestCase {
         state.width = 2
         XCTAssertEqual(state.annotations[0].lineWidth, 8, "2 px is below the highlighter minimum")
 
-        state.width = 120
-        XCTAssertEqual(state.annotations[0].lineWidth, 96, "120 px is above the highlighter maximum")
+        state.width = 200
+        XCTAssertEqual(state.annotations[0].lineWidth, 192, "200 px is above the highlighter maximum")
 
         XCTAssertFalse(state.canUndo, "restyling stays undo-neutral")
     }
@@ -841,15 +841,24 @@ final class AnnotationTests: XCTestCase {
         let three = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)]
         XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 1).count, 6)
         XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 2).count, 12)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 3).count, 24)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(three, iterations: 4).count, 48)
         XCTAssertEqual(
             Annotation.smoothedHighlighterPoints(three).count,
-            12,
-            "two passes are the default"
+            48,
+            "four passes are the default"
         )
 
         let four = three + [CGPoint(x: 20, y: 20)]
         XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 1).count, 8)
         XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 2).count, 16)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 3).count, 32)
+        XCTAssertEqual(Annotation.smoothedHighlighterPoints(four, iterations: 4).count, 64)
+        XCTAssertEqual(
+            Annotation.smoothedHighlighterPoints(four).count,
+            64,
+            "four passes are the default"
+        )
     }
 
     func testSmoothedHighlighterPointsKeepAStraightPathStraightAndOrdered() {
