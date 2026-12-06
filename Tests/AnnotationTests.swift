@@ -469,7 +469,7 @@ final class AnnotationTests: XCTestCase {
 
         XCTAssertEqual(state.annotations[0].color, custom)
         XCTAssertEqual(state.annotations[0].lineWidth, 6)
-        XCTAssertEqual(state.width, 6, "a custom width survives the tool switch")
+        XCTAssertEqual(state.width, 8, "a custom width below the highlighter range clamps up")
     }
 
     func testNudgeBurstTracksDirectionAndRepeats() {
@@ -642,6 +642,111 @@ final class AnnotationTests: XCTestCase {
         state.tool = .highlighter
 
         XCTAssertEqual(state.width, 18)
+    }
+
+    // MARK: - Highlighter width range
+
+    func testWidthRangeIsStandardForOtherToolsAndWidensForTheHighlighter() throws {
+        let state = try makeState()
+        XCTAssertEqual(EditorState.standardStrokeWidthRange, 1...40)
+        XCTAssertEqual(EditorState.highlighterWidthRange, 8...96)
+
+        state.tool = .arrow
+        XCTAssertEqual(state.widthRange, 1...40)
+        state.tool = .highlighter
+        XCTAssertEqual(state.widthRange, 8...96)
+        state.tool = .text
+        XCTAssertEqual(state.widthRange, 1...40)
+        state.tool = .pointer
+        XCTAssertEqual(state.widthRange, 1...40)
+    }
+
+    func testSelectingAHighlighterWinsOverTheActiveToolRange() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [highlighter, rectangle]
+        state.tool = .arrow
+
+        state.selectedAnnotationID = highlighter.id
+        XCTAssertEqual(state.widthRange, 8...96, "a selected highlighter widens the slider")
+
+        state.selectedAnnotationID = rectangle.id
+        XCTAssertEqual(state.widthRange, 1...40, "other selections fall back to the tool's range")
+        state.selectedAnnotationID = nil
+        XCTAssertEqual(state.widthRange, 1...40)
+    }
+
+    func testSwitchingIntoTheHighlighterClampsACustomWidthUp() throws {
+        let state = try makeState()
+        state.tool = .arrow
+        state.width = 4
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.width, 8, "a 4 px stroke grows to the highlighter minimum")
+    }
+
+    func testSwitchingOutOfTheHighlighterClampsACustomWidthDown() throws {
+        let state = try makeState()
+        state.tool = .highlighter
+        state.width = 96
+
+        state.tool = .arrow
+
+        XCTAssertEqual(state.width, 40, "a 96 px stroke shrinks to the arrow maximum")
+    }
+
+    func testToolSwitchClampingDoesNotRestyleTheSelection() throws {
+        let state = try makeState()
+        let rectangle = makeRectangle(x: 10)
+        state.annotations = [rectangle]
+        state.selectedAnnotationID = rectangle.id
+        state.tool = .arrow
+        state.width = 4
+
+        state.tool = .highlighter
+
+        XCTAssertEqual(state.width, 8)
+        XCTAssertEqual(state.annotations[0].lineWidth, 4, "the selection keeps its own width")
+    }
+
+    func testHighlighterCreationClampsTheWidthIntoRange() throws {
+        let state = try makeState()
+
+        state.width = 4
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 8)
+        state.width = 96
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 96)
+        state.width = 120
+        XCTAssertEqual(state.makeAnnotation(kind: .highlighter, at: .zero).lineWidth, 96)
+    }
+
+    func testRestylingASelectedHighlighterClampsTheWidthIntoRange() throws {
+        let state = try makeState()
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+        state.selectedAnnotationID = highlighter.id
+
+        state.width = 2
+        XCTAssertEqual(state.annotations[0].lineWidth, 8, "2 px is below the highlighter minimum")
+
+        state.width = 120
+        XCTAssertEqual(state.annotations[0].lineWidth, 96, "120 px is above the highlighter maximum")
+
+        XCTAssertFalse(state.canUndo, "restyling stays undo-neutral")
     }
 
     // MARK: - Task 5 tools

@@ -10,6 +10,8 @@ final class EditorState {
     static let highlighterColor = NSColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 1)
     static let highlighterOpacity: CGFloat = 0.35
     static let undoLimit = 100
+    static let standardStrokeWidthRange: ClosedRange<CGFloat> = 1...40
+    static let highlighterWidthRange: ClosedRange<CGFloat> = 8...96
 
     let image: CGImage
 
@@ -123,6 +125,16 @@ final class EditorState {
         return annotations.first { $0.id == selectedAnnotationID }
     }
 
+    /// The stroke-width slider range for the current context. A selected
+    /// highlighter wins over the active tool, so it can be restyled up to
+    /// 96 px; every other case follows the active tool's range.
+    var widthRange: ClosedRange<CGFloat> {
+        if selectedAnnotation?.kind == .highlighter {
+            return Self.highlighterWidthRange
+        }
+        return tool == .highlighter ? Self.highlighterWidthRange : Self.standardStrokeWidthRange
+    }
+
     // MARK: - Geometry
 
     /// Fit scale in points per image pixel, never upscaling past 1:1 device
@@ -147,7 +159,7 @@ final class EditorState {
                 kind: kind,
                 points: [point],
                 color: color,
-                lineWidth: width,
+                lineWidth: clampedWidth(width, to: Self.highlighterWidthRange),
                 opacity: Self.highlighterOpacity
             )
         case .text:
@@ -509,10 +521,13 @@ final class EditorState {
         if !isInlineTextEditing {
             closeOpenGestureForStyleEdit()
         }
-        annotations[index].lineWidth = width
+        let lineWidth = annotations[index].kind == .highlighter
+            ? clampedWidth(width, to: Self.highlighterWidthRange)
+            : width
+        annotations[index].lineWidth = lineWidth
         if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {
-            undoStack[undoStack.count - 1][snapshotIndex].lineWidth = width
+            undoStack[undoStack.count - 1][snapshotIndex].lineWidth = lineWidth
         }
         onAnnotationsChanged?()
     }
@@ -556,5 +571,17 @@ final class EditorState {
         case .text, .counter, .ruler, .blur, .erase, .spotlight, .zoom, .magnifier:
             break
         }
+
+        // A width chosen under another tool may fall outside the new tool's
+        // range (e.g. 96 px highlighter → 40 px arrow); clamp it without
+        // touching the selected annotation.
+        let range = tool == .highlighter
+            ? Self.highlighterWidthRange
+            : Self.standardStrokeWidthRange
+        width = clampedWidth(width, to: range)
+    }
+
+    private func clampedWidth(_ value: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {
+        min(max(value, range.lowerBound), range.upperBound)
     }
 }
