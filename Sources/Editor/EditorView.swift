@@ -79,13 +79,20 @@ struct EditorView: View {
         .help(help)
     }
 
+    /// A control-bar separator with enough contrast to read against the
+    /// ultra-thin material in both appearances.
+    private var controlBarSeparator: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.30))
+            .frame(width: 1, height: 20)
+    }
+
     private var controlBar: some View {
         HStack(spacing: 6) {
             HStack(spacing: 4) {
                 ForEach(EditorTool.groups.indices, id: \.self) { index in
                     if index > 0 {
-                        Divider()
-                            .frame(height: 20)
+                        controlBarSeparator
                     }
                     ForEach(EditorTool.groups[index].tools) { tool in
                         toolButton(tool)
@@ -93,8 +100,7 @@ struct EditorView: View {
                 }
             }
 
-            Divider()
-                .frame(height: 20)
+            controlBarSeparator
 
             ColorPicker("", selection: colorBinding, supportsOpacity: false)
                 .labelsHidden()
@@ -109,8 +115,7 @@ struct EditorView: View {
 
             HStack(spacing: 6) {
                 if hasToolOptions {
-                    Divider()
-                        .frame(height: 20)
+                    controlBarSeparator
                     toolOptions
                 }
             }
