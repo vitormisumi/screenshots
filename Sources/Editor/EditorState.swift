@@ -126,11 +126,15 @@ final class EditorState {
     }
 
     /// The stroke-width slider range for the current context. A selected
-    /// highlighter wins over the active tool, so it can be restyled up to
-    /// 96 px; every other case follows the active tool's range.
+    /// annotation's kind wins over the active tool, so a selected highlighter
+    /// can be restyled up to 96 px while a selected arrow keeps the standard
+    /// 1...40 cap even under the highlighter tool. With no selection the
+    /// active tool decides.
     var widthRange: ClosedRange<CGFloat> {
-        if selectedAnnotation?.kind == .highlighter {
-            return Self.highlighterWidthRange
+        if let selected = selectedAnnotation {
+            return selected.kind == .highlighter
+                ? Self.highlighterWidthRange
+                : Self.standardStrokeWidthRange
         }
         return tool == .highlighter ? Self.highlighterWidthRange : Self.standardStrokeWidthRange
     }
@@ -521,9 +525,10 @@ final class EditorState {
         if !isInlineTextEditing {
             closeOpenGestureForStyleEdit()
         }
-        let lineWidth = annotations[index].kind == .highlighter
-            ? clampedWidth(width, to: Self.highlighterWidthRange)
-            : width
+        let range = annotations[index].kind == .highlighter
+            ? Self.highlighterWidthRange
+            : Self.standardStrokeWidthRange
+        let lineWidth = clampedWidth(width, to: range)
         annotations[index].lineWidth = lineWidth
         if pendingStyleSnapshot,
            let snapshotIndex = undoStack.last?.firstIndex(where: { $0.id == id }) {

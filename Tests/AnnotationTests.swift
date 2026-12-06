@@ -749,6 +749,33 @@ final class AnnotationTests: XCTestCase {
         XCTAssertFalse(state.canUndo, "restyling stays undo-neutral")
     }
 
+    func testSelectingANonHighlighterCannotBeRestyledPastTheStandardMaximum() throws {
+        let state = try makeState()
+        let arrow = Annotation(
+            kind: .arrow,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10)],
+            color: annotationRed,
+            lineWidth: 4
+        )
+        state.annotations = [arrow]
+        state.selectedAnnotationID = arrow.id
+        state.tool = .highlighter
+
+        XCTAssertEqual(
+            state.widthRange,
+            1...40,
+            "a non-highlighter selection keeps the standard range even with the highlighter tool active"
+        )
+
+        state.width = 96
+
+        XCTAssertEqual(
+            state.annotations[0].lineWidth,
+            40,
+            "the selected arrow cannot exceed the standard 40 px cap"
+        )
+    }
+
     // MARK: - Task 5 tools
 
     func testTextBoundsAndHitTestUseTheBubbleGeometry() {
