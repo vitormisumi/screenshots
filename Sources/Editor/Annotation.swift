@@ -41,6 +41,10 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// The control-bar groups, in toolbar order. Flattening them reproduces
+    /// `allCases`.
+    static var groups: [EditorToolGroup] { EditorToolGroup.allCases }
+
     var annotationKind: AnnotationKind? {
         switch self {
         case .pointer: return nil
@@ -92,6 +96,25 @@ enum EditorTool: String, CaseIterable, Identifiable, Sendable {
         case .spotlight: return "flashlight.off.fill"
         case .zoom: return "plus.magnifyingglass"
         case .magnifier: return "magnifyingglass"
+        }
+    }
+}
+
+/// Related editor tools shown together in the control bar, in toolbar order.
+enum EditorToolGroup: CaseIterable, Sendable {
+    case select
+    case draw
+    case markup
+    case redact
+    case focus
+
+    var tools: [EditorTool] {
+        switch self {
+        case .select: return [.pointer]
+        case .draw: return [.arrow, .line, .rectangle]
+        case .markup: return [.highlighter, .text, .counter, .ruler]
+        case .redact: return [.blur, .erase]
+        case .focus: return [.spotlight, .zoom, .magnifier]
         }
     }
 }

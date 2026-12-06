@@ -79,31 +79,28 @@ struct EditorView: View {
         .help(help)
     }
 
+    /// A control-bar separator with enough contrast to read against the
+    /// ultra-thin material in both appearances.
+    private var controlBarSeparator: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.30))
+            .frame(width: 1, height: 20)
+    }
+
     private var controlBar: some View {
         HStack(spacing: 6) {
             HStack(spacing: 4) {
-                ForEach(EditorTool.allCases) { tool in
-                    Button {
-                        state.tool = tool
-                    } label: {
-                        Image(systemName: tool.symbolName)
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: 24, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
-                            )
-                            .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+                ForEach(EditorTool.groups.indices, id: \.self) { index in
+                    if index > 0 {
+                        controlBarSeparator
                     }
-                    .buttonStyle(.plain)
-                    .help(tool.displayName)
-                    .accessibilityLabel(tool.displayName)
-                    .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
+                    ForEach(EditorTool.groups[index].tools) { tool in
+                        toolButton(tool)
+                    }
                 }
             }
 
-            Divider()
-                .frame(height: 20)
+            controlBarSeparator
 
             ColorPicker("", selection: colorBinding, supportsOpacity: false)
                 .labelsHidden()
@@ -118,8 +115,7 @@ struct EditorView: View {
 
             HStack(spacing: 6) {
                 if hasToolOptions {
-                    Divider()
-                        .frame(height: 20)
+                    controlBarSeparator
                     toolOptions
                 }
             }
@@ -133,6 +129,25 @@ struct EditorView: View {
                 .strokeBorder(Color.primary.opacity(0.08))
         )
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+    }
+
+    private func toolButton(_ tool: EditorTool) -> some View {
+        Button {
+            state.tool = tool
+        } label: {
+            Image(systemName: tool.symbolName)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(state.tool == tool ? Color.accentColor.opacity(0.22) : Color.clear)
+                )
+                .foregroundStyle(state.tool == tool ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .help(tool.displayName)
+        .accessibilityLabel(tool.displayName)
+        .accessibilityAddTraits(state.tool == tool ? .isSelected : [])
     }
 
     /// A selected annotation drives the type-specific control only when its
