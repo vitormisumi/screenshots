@@ -1655,6 +1655,21 @@ final class AnnotationTests: XCTestCase {
         XCTAssertEqual(EditorView.spokenOptionValue("1.5", unit: "times"), "1.5 times")
     }
 
+    func testEditorColorAccessibilityValue() {
+        XCTAssertEqual(
+            EditorView.hexString(for: NSColor(srgbRed: 1, green: 0.231, blue: 0.188, alpha: 1)),
+            "#FF3B30"
+        )
+        XCTAssertEqual(EditorView.hexString(for: .white), "#FFFFFF")
+        XCTAssertEqual(EditorView.hexString(for: .black), "#000000")
+        XCTAssertEqual(
+            EditorView.hexString(
+                for: NSColor(displayP3Red: 1.2, green: -0.2, blue: 0.5, alpha: 1)
+            ),
+            "#FF0080"
+        )
+    }
+
     func testMagnifierFactorLabelFormatsOneDecimal() {
         XCTAssertEqual(EditorView.magnifierFactorLabel(2), "2.0×")
         XCTAssertEqual(EditorView.magnifierFactorLabel(1.75), "1.8×")

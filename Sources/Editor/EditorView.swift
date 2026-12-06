@@ -102,11 +102,24 @@ struct EditorView: View {
 
             controlBarSeparator
 
-            ColorPicker("", selection: colorBinding, supportsOpacity: false)
-                .labelsHidden()
-                .frame(width: 28)
-                .help("Colour")
-                .accessibilityLabel("Colour")
+            Button {
+                ColorPanelController.shared.present(color: state.color) { [weak state] color in
+                    state?.color = color
+                }
+            } label: {
+                Circle()
+                    .fill(Color(nsColor: state.color))
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 6)
+            .help("Colour")
+            .accessibilityLabel("Colour")
+            .accessibilityValue(Self.hexString(for: state.color))
 
             Slider(value: widthBinding, in: 1...40)
                 .frame(minWidth: 44, idealWidth: 90, maxWidth: 110)
@@ -303,11 +316,12 @@ struct EditorView: View {
         .help(help)
     }
 
-    private var colorBinding: Binding<Color> {
-        Binding(
-            get: { Color(nsColor: state.color) },
-            set: { state.color = NSColor($0) }
-        )
+    static func hexString(for color: NSColor) -> String {
+        guard let srgb = color.usingColorSpace(.sRGB) else { return "#000000" }
+        let red = min(max(Int((srgb.redComponent * 255).rounded()), 0), 255)
+        let green = min(max(Int((srgb.greenComponent * 255).rounded()), 0), 255)
+        let blue = min(max(Int((srgb.blueComponent * 255).rounded()), 0), 255)
+        return String(format: "#%02X%02X%02X", red, green, blue)
     }
 
     private var widthBinding: Binding<Double> {
@@ -350,6 +364,90 @@ struct EditorView: View {
             get: { state.spotlightShape },
             set: { state.spotlightShape = $0 }
         )
+    }
+}
+
+/// Drives the shared system colour panel for the control-bar swatch.
+/// The panel holds its target unretained, so the controller lives for the
+/// app lifetime.
+@MainActor
+private final class ColorPanelController: NSObject {
+    static let shared = ColorPanelController()
+
+    private var onChange: ((NSColor) -> Void)?
+    private var previousShowsAlpha: Bool?
+    private var previousIsContinuous: Bool?
+
+    func present(color: NSColor, onChange: @escaping (NSColor) -> Void) {
+        self.onChange = onChange
+
+        let panel = NSColorPanel.shared
+        if previousShowsAlpha == nil {
+            previousShowsAlpha = panel.showsAlpha
+        }
+        if previousIsContinuous == nil {
+            previousIsContinuous = panel.isContinuous
+        }
+        panel.isContinuous = true
+        panel.showsAlpha = false
+        panel.color = color
+        panel.setTarget(self)
+        panel.setAction(#selector(handleColorChange(_:)))
+
+        NotificationCenter.default.removeObserver(
+            self,
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
+        let window = NSApp.keyWindow ?? NSApp.mainWindow
+        if let window {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(hostWindowWillClose(_:)),
+                name: NSWindow.willCloseNotification,
+                object: window
+            )
+        }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(hostWindowWillClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: panel
+        )
+
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func dismiss() {
+        guard previousShowsAlpha != nil || previousIsContinuous != nil else { return }
+
+        NotificationCenter.default.removeObserver(
+            self,
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
+        onChange = nil
+
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        if let previousShowsAlpha {
+            panel.showsAlpha = previousShowsAlpha
+            self.previousShowsAlpha = nil
+        }
+        if let previousIsContinuous {
+            panel.isContinuous = previousIsContinuous
+            self.previousIsContinuous = nil
+        }
+        panel.orderOut(nil)
+    }
+
+    @objc private func hostWindowWillClose(_ notification: Notification) {
+        dismiss()
+    }
+
+    @objc private func handleColorChange(_ sender: NSColorPanel) {
+        onChange?(sender.color)
     }
 }
 
