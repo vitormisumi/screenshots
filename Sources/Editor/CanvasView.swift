@@ -282,7 +282,8 @@ final class CanvasView: NSView {
         AnnotationRenderer.draw(
             Self.annotationsToDraw(state.annotations, editingID: editingTextID),
             in: context,
-            image: state.image
+            image: state.image,
+            liveAnnotationID: currentAnnotationID
         )
         drawSelection(
             in: context,

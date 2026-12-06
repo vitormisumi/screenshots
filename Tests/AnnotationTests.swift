@@ -908,6 +908,37 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
+    func testHighlighterSmoothingUsesTwoPassesOnlyForTheLiveAnnotation() {
+        let live = UUID()
+        let other = UUID()
+
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: live
+            ),
+            2,
+            "the stroke being dragged uses two passes"
+        )
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: other
+            ),
+            Annotation.defaultHighlighterSmoothingIterations,
+            "other highlighters keep the full smoothing"
+        )
+        XCTAssertEqual(
+            AnnotationRenderer.highlighterSmoothingIterations(
+                for: live,
+                liveAnnotationID: nil
+            ),
+            Annotation.defaultHighlighterSmoothingIterations,
+            "committed and exported strokes keep the full smoothing"
+        )
+        XCTAssertEqual(Annotation.defaultHighlighterSmoothingIterations, 4)
+    }
+
     // MARK: - Task 5 tools
 
     func testTextBoundsAndHitTestUseTheBubbleGeometry() {
@@ -3763,6 +3794,32 @@ final class AnnotationTests: XCTestCase {
         XCTAssertGreaterThan(outside.b, 245)
     }
 
+    func testLiveHighlighterStillRendersWithTwoPassSmoothing() throws {
+        let state = try makeState(width: 200, height: 150)
+        let highlighter = Annotation(
+            kind: .highlighter,
+            points: [
+                CGPoint(x: 20, y: 120),
+                CGPoint(x: 100, y: 120),
+                CGPoint(x: 180, y: 120),
+            ],
+            color: annotationYellow,
+            lineWidth: 18,
+            opacity: 0.35
+        )
+        state.annotations = [highlighter]
+
+        let live = try renderAnnotationLayer(
+            [highlighter],
+            size: CGSize(width: 200, height: 150),
+            image: state.image,
+            liveAnnotationID: highlighter.id
+        )
+        let stroke = pixel(live, x: 100, y: 120)
+        XCTAssertGreaterThan(stroke.a, 0, "the live highlighter still paints its stroke")
+        XCTAssertGreaterThan(stroke.g, stroke.b, "the stroke keeps the highlighter yellow tint")
+    }
+
     func testHighlighterRendersTheSmoothedCorner() throws {
         let state = try makeState(width: 200, height: 150)
         let corner = CGPoint(x: 150, y: 120)
@@ -3910,7 +3967,8 @@ final class AnnotationTests: XCTestCase {
     private func renderAnnotationLayer(
         _ annotations: [Annotation],
         size: CGSize,
-        image: CGImage
+        image: CGImage,
+        liveAnnotationID: UUID? = nil
     ) throws -> CGImage {
         let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(
@@ -3926,7 +3984,12 @@ final class AnnotationTests: XCTestCase {
         context.saveGState()
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
-        AnnotationRenderer.draw(annotations, in: context, image: image)
+        AnnotationRenderer.draw(
+            annotations,
+            in: context,
+            image: image,
+            liveAnnotationID: liveAnnotationID
+        )
         context.restoreGState()
         return try XCTUnwrap(context.makeImage())
     }

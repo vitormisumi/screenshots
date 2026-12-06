@@ -568,13 +568,20 @@ struct Annotation: Identifiable, Equatable {
         CGPoint(x: 2 * origin.x - point.x, y: 2 * origin.y - point.y)
     }
 
+    /// Default number of Chaikin passes when smoothing a committed or exported
+    /// highlighter stroke.
+    static let defaultHighlighterSmoothingIterations = 4
+
     /// Chaikin-smoothed copy of a freehand highlighter path, for drawing only:
     /// bounds and hit testing stay on the raw input. Each pass keeps the first
     /// and last points and replaces every corner with two points a quarter and
     /// three quarters along its segments, so a sharp corner is cut off on the
     /// inside. Paths of two points or fewer have no corner to round and come
     /// back unchanged.
-    static func smoothedHighlighterPoints(_ points: [CGPoint], iterations: Int = 4) -> [CGPoint] {
+    static func smoothedHighlighterPoints(
+        _ points: [CGPoint],
+        iterations: Int = Annotation.defaultHighlighterSmoothingIterations
+    ) -> [CGPoint] {
         guard points.count > 2, iterations > 0 else { return points }
 
         var result = points
