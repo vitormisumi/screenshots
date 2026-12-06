@@ -727,7 +727,8 @@ final class CanvasView: NSView {
 
     /// Which part of a two-circle magnifier a body press grabs. The target is
     /// tested first because it draws on top where the circles overlap; a press
-    /// on the connector moves the pair.
+    /// on either rim within `tolerance` (the canvas hit slop) grabs that
+    /// circle, and anything else moves the pair.
     enum MagnifierDragTarget: Equatable {
         case both
         case source
@@ -736,21 +737,22 @@ final class CanvasView: NSView {
 
     static func magnifierDragTarget(
         at point: CGPoint,
-        in annotation: Annotation
+        in annotation: Annotation,
+        tolerance: CGFloat = 0
     ) -> MagnifierDragTarget {
         guard let geometry = annotation.magnifierGeometry else { return .both }
         let targetDistance = hypot(
             point.x - geometry.targetCenter.x,
             point.y - geometry.targetCenter.y
         )
-        if targetDistance <= geometry.targetRadius {
+        if targetDistance <= geometry.targetRadius + tolerance {
             return .target
         }
         let sourceDistance = hypot(
             point.x - geometry.sourceCenter.x,
             point.y - geometry.sourceCenter.y
         )
-        if sourceDistance <= geometry.sourceRadius {
+        if sourceDistance <= geometry.sourceRadius + tolerance {
             return .source
         }
         return .both
@@ -763,7 +765,7 @@ final class CanvasView: NSView {
         state.beginGesture()
         originalAnnotation = annotation
         dragOrigin = point
-        switch Self.magnifierDragTarget(at: point, in: annotation) {
+        switch Self.magnifierDragTarget(at: point, in: annotation, tolerance: hitTolerance) {
         case .both:
             dragMode = .moving
         case .source:
@@ -865,20 +867,7 @@ final class CanvasView: NSView {
             return
         }
         let bounds = annotation.bounds
-        if annotation.kind == .magnifier {
-            // A click (or a drag whose source circle is sub-4 px) places the
-            // default lens centred on the press point; a real drag keeps the
-            // source circle the drag rect defined.
-            if Self.shouldUseDefaultMagnifierRect(for: annotation.magnifierSourceRect) {
-                var updated = annotation
-                updated.magnifierGeometry = Annotation.defaultMagnifierGeometry(
-                    sourceCenter: dragOrigin,
-                    imageSize: state.imageSize
-                )
-                updated.points = []
-                state.update(updated)
-            }
-        } else if annotation.kind == .highlighter {
+        if annotation.kind == .highlighter {
             if annotation.points.count < 2 {
                 state.remove(id: id)
             }

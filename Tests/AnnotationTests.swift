@@ -3656,6 +3656,42 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
+    func testMagnifierDragRoutingUsesTheHitToleranceAtTheRingRim() {
+        let magnifier = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+
+        // Three points outside the target rim: the canvas tolerance still
+        // accepts the press, so it must move only the target.
+        let targetRim = CGPoint(x: 300 + 60 + 3, y: 100)
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: targetRim, in: magnifier, tolerance: 4),
+            .target
+        )
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: targetRim, in: magnifier),
+            .both,
+            "without tolerance the rim press is outside both rings"
+        )
+
+        // Same for the source rim.
+        let sourceRim = CGPoint(x: 100, y: 100 + 40 + 3)
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: sourceRim, in: magnifier, tolerance: 4),
+            .source
+        )
+        XCTAssertEqual(
+            CanvasView.magnifierDragTarget(at: sourceRim, in: magnifier),
+            .both
+        )
+    }
+
     func testMagnifierTargetHandlesUseTheSameCursorsAsTheSourceHandles() {
         for index in 0..<8 {
             XCTAssertEqual(
@@ -3710,6 +3746,39 @@ final class AnnotationTests: XCTestCase {
 
         XCTAssertEqual(drawn, 16, "the chrome visits every handle")
         XCTAssertNotNil(context.makeImage())
+    }
+
+    func testSelectedMagnifierTargetHandleResizesInsteadOfMovingTheBody() throws {
+        let state = try makeState(width: 400, height: 300)
+        let magnifier = Annotation(
+            kind: .magnifier,
+            magnifierGeometry: Annotation.MagnifierGeometry(
+                sourceCenter: CGPoint(x: 100, y: 100),
+                sourceRadius: 40,
+                targetCenter: CGPoint(x: 300, y: 100),
+                targetRadius: 60
+            )
+        )
+        state.annotations = [magnifier]
+        state.selectedAnnotationID = magnifier.id
+        state.tool = .pointer
+        let canvas = CanvasView(state: state)
+
+        // Index 9 is the target's top-mid handle at (300, 40), which also sits
+        // on the target circle's rim: the handle must win over the body.
+        XCTAssertEqual(magnifier.handlePoints[9], CGPoint(x: 300, y: 40))
+        canvas.mouseDown(with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: 100, y: 110)))
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 100, y: 130)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        let geometry = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+        // Dragging the top edge up to y = 20 against the fixed bottom edge at
+        // y = 160 gives a 140 px diameter, centred halfway.
+        XCTAssertEqual(geometry.targetCenter, CGPoint(x: 300, y: 90))
+        XCTAssertEqual(geometry.targetRadius, 70, accuracy: 0.0001)
+        XCTAssertEqual(geometry.sourceCenter, CGPoint(x: 100, y: 100), "the source is untouched")
+        XCTAssertEqual(geometry.sourceRadius, 40, accuracy: 0.0001)
+        XCTAssertEqual(state.selectedAnnotationID, magnifier.id, "the annotation stays selected")
     }
 
     func testMagnifierExportMagnifiesTheSourceInsideTheTarget() throws {
