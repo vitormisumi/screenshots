@@ -123,6 +123,17 @@ final class EditorState {
         return annotations.first { $0.id == selectedAnnotationID }
     }
 
+    /// The magnification encoded by the selected two-circle magnifier, or the
+    /// default factor when the selection is not a magnifier with geometry.
+    var magnifierFactor: CGFloat {
+        guard let annotation = selectedAnnotation,
+              annotation.kind == .magnifier,
+              annotation.magnifierGeometry != nil else {
+            return Annotation.defaultMagnifierFactor
+        }
+        return annotation.magnificationFactor
+    }
+
     // MARK: - Geometry
 
     /// Fit scale in points per image pixel, never upscaling past 1:1 device
@@ -198,12 +209,13 @@ final class EditorState {
                 zoomFactor: min(max(zoomFactor, 1.5), 4)
             )
         case .magnifier:
-            let lens = Annotation.magnifierRect(centeredAt: point)
             return Annotation(
                 kind: .magnifier,
-                points: [lens.origin, CGPoint(x: lens.maxX, y: lens.maxY)],
                 color: color,
-                zoomFactor: min(max(zoomFactor, 1.5), 4)
+                magnifierGeometry: Annotation.defaultMagnifierGeometry(
+                    sourceCenter: point,
+                    imageSize: imageSize
+                )
             )
         default:
             return Annotation(
@@ -416,7 +428,7 @@ final class EditorState {
             counterSize = annotation.fontSize
         case .blur:
             blurRadius = annotation.blurRadius
-        case .zoom, .magnifier:
+        case .zoom:
             zoomFactor = annotation.zoomFactor
         case .spotlight:
             spotlightShape = annotation.spotlightShape
@@ -465,10 +477,7 @@ final class EditorState {
     }
 
     private func applyZoomFactorToSelection() {
-        guard let kind = selectedAnnotation?.kind,
-              kind == .zoom || kind == .magnifier else {
-            return
-        }
+        guard selectedAnnotation?.kind == .zoom else { return }
         let factor = min(max(zoomFactor, 1.5), 4)
         applyOptionToSelection { $0.zoomFactor = factor }
     }
