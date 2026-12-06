@@ -670,8 +670,9 @@ final class CanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        var placedKind: AnnotationKind?
         if case .drawing = dragMode {
-            finalizeDrawing()
+            placedKind = finalizeDrawing()
         }
         dragMode = .none
         originalAnnotation = nil
@@ -680,6 +681,15 @@ final class CanvasView: NSView {
         // cancels; closing it here would drop the commit's undo snapshot.
         if Self.shouldEndGestureOnMouseUp(editingTextID: editingTextID) {
             state.endGesture()
+        }
+        if placedKind == .magnifier {
+            // Like the text tool, placing a magnifier hands over to the
+            // pointer so a second press selects or moves the new lens instead
+            // of adding another. Re-derive the hover now: the live preview is
+            // hidden and the cursor must follow the pointer tool.
+            state.tool = .pointer
+            refreshHoverState()
+            window?.invalidateCursorRects(for: self)
         }
         needsDisplay = true
     }
@@ -861,19 +871,27 @@ final class CanvasView: NSView {
         min(bounds.width, bounds.height) < 4
     }
 
-    private func finalizeDrawing() {
+    /// Finalizes the in-progress drawing. Returns the kind of the annotation
+    /// that was kept, or nil when it was discarded (highlighter left as a dot,
+    /// empty bounds). Callers use the kind to hand over to the pointer tool
+    /// after a placed magnifier.
+    @discardableResult
+    private func finalizeDrawing() -> AnnotationKind? {
         guard let id = currentAnnotationID,
               let annotation = state.annotations.first(where: { $0.id == id }) else {
-            return
+            return nil
         }
         let bounds = annotation.bounds
         if annotation.kind == .highlighter {
             if annotation.points.count < 2 {
                 state.remove(id: id)
+                return nil
             }
         } else if bounds.width < 1 && bounds.height < 1 {
             state.remove(id: id)
+            return nil
         }
+        return annotation.kind
     }
 
     // MARK: - Text and counter

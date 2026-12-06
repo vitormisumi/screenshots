@@ -3581,6 +3581,99 @@ final class AnnotationTests: XCTestCase {
         }
     }
 
+    func testMagnifierDragPlacementSwitchesToPointerAndHidesThePreview() throws {
+        let state = try makeState(width: 800, height: 600)
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        // Zero bounds map the event origin to image (400, 300); the drag then
+        // places the lens off-centre like a real placement.
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 40, y: -20)))
+        XCTAssertTrue(canvas.isMagnifierPreviewActive, "the live loupe follows the drag")
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        XCTAssertEqual(state.tool, .pointer, "placing a magnifier hands over to the pointer tool")
+        XCTAssertEqual(state.annotations.count, 1)
+        XCTAssertEqual(state.selectedAnnotationID, state.annotations.first?.id)
+        XCTAssertFalse(
+            canvas.isMagnifierPreviewActive,
+            "the live two-circle preview must disappear once the lens is placed"
+        )
+    }
+
+    func testMagnifierClickAndTinyDragAlsoSwitchToPointer() throws {
+        for drag in [CGPoint.zero, CGPoint(x: 2, y: 1)] {
+            let state = try makeState(width: 800, height: 600)
+            state.tool = .magnifier
+            let canvas = CanvasView(state: state)
+
+            canvas.mouseDown(with: try makeMouseDownEvent())
+            if drag != .zero {
+                canvas.mouseDragged(with: try makeMouseDraggedEvent(location: drag))
+            }
+            canvas.mouseUp(with: try makeMouseUpEvent())
+
+            XCTAssertEqual(state.tool, .pointer, "a click or tiny drag still places a magnifier")
+            XCTAssertEqual(state.annotations.count, 1)
+            XCTAssertEqual(state.selectedAnnotationID, state.annotations.first?.id)
+        }
+    }
+
+    func testSecondClickAfterMagnifierPlacementDoesNotAddAnotherMagnifier() throws {
+        let state = try makeState(width: 800, height: 600)
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseUp(with: try makeMouseUpEvent())
+        XCTAssertEqual(state.tool, .pointer)
+        XCTAssertEqual(state.annotations.count, 1)
+
+        // Image (40, 40) maps to this window point under the zero-bounds fit,
+        // far from the lens placed at the image centre.
+        canvas.mouseDown(with: try makeMouseEvent(.leftMouseDown, location: CGPoint(x: -360, y: 260)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        XCTAssertEqual(
+            state.annotations.count,
+            1,
+            "a second click after placement must not add another magnifier"
+        )
+    }
+
+    func testPointerCanMoveTheMagnifierPlacedByTheMagnifierTool() throws {
+        let state = try makeState(width: 800, height: 600)
+        state.tool = .magnifier
+        let canvas = CanvasView(state: state)
+
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseUp(with: try makeMouseUpEvent())
+        let placed = try XCTUnwrap(state.annotations.first)
+        let geometry = try XCTUnwrap(placed.magnifierGeometry)
+
+        // The pointer tool now owns the canvas; press the source centre at the
+        // event origin and drag it 10 image px right.
+        canvas.mouseDown(with: try makeMouseDownEvent())
+        canvas.mouseDragged(with: try makeMouseDraggedEvent(location: CGPoint(x: 10, y: 0)))
+        canvas.mouseUp(with: try makeMouseUpEvent())
+
+        XCTAssertEqual(state.tool, .pointer)
+        XCTAssertEqual(state.annotations.count, 1)
+        XCTAssertEqual(state.selectedAnnotationID, placed.id)
+        let moved = try XCTUnwrap(state.annotations.first?.magnifierGeometry)
+        XCTAssertEqual(
+            moved.sourceCenter,
+            CGPoint(x: geometry.sourceCenter.x + 10, y: geometry.sourceCenter.y),
+            "pointer drags still move the placed magnifier"
+        )
+        XCTAssertEqual(
+            moved.targetCenter,
+            geometry.targetCenter,
+            "dragging inside the source moves only the source circle"
+        )
+    }
+
     func testPointerDragInsideTheMagnifierSourceMovesOnlyTheSource() throws {
         let state = try makeState(width: 400, height: 300)
         let magnifier = Annotation(
