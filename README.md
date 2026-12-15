@@ -96,8 +96,12 @@ it. ⌘S commits an in-progress text field before saving.
 ## History
 
 History is stored at `~/Library/Application Support/Screenshots/History` as a
-`<uuid>.png` plus a `<uuid>.json` sidecar per entry. The newest 200 entries are
-kept; older entries and their files are pruned.
+`<uuid>.png` flattened image, an optional `<uuid>.base.png` original base image
+(created on the first edit), and a `<uuid>.json` sidecar holding metadata and
+the editable annotations. Reopening an edited entry restores the base image and
+its annotations; legacy entries without a base image still open and become
+editable after their next export. The newest 200 entries are kept; older entries
+and their files are pruned.
 
 Hovering a card shows Copy, Paste, Edit and Delete over the thumbnail; **Save
 As…** is only in the card's context menu. **Clear History…** deletes everything

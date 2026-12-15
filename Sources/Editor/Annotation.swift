@@ -2,7 +2,7 @@ import AppKit
 
 /// Every annotation tool in the spec. The magnifier is both a transient cursor
 /// loupe and a placed, exported lens annotation.
-enum AnnotationKind: String, CaseIterable, Sendable {
+enum AnnotationKind: String, CaseIterable, Codable, Sendable {
     case arrow
     case line
     case rectangle
@@ -18,7 +18,7 @@ enum AnnotationKind: String, CaseIterable, Sendable {
 }
 
 /// Shape used by the spotlight tool.
-enum SpotlightShape: String, CaseIterable, Sendable {
+enum SpotlightShape: String, CaseIterable, Codable, Sendable {
     case ellipse
     case rectangle
 }
@@ -120,10 +120,10 @@ enum EditorToolGroup: CaseIterable, Sendable {
 }
 
 /// One annotation, stored in image pixels with a top-left origin and y down.
-struct Annotation: Identifiable, Equatable {
+struct Annotation: Identifiable, Equatable, Codable {
     /// Two linked circles: the source marks the area to magnify and the target
     /// shows that same area at `targetRadius / sourceRadius`.
-    struct MagnifierGeometry: Equatable {
+    struct MagnifierGeometry: Equatable, Codable {
         var sourceCenter: CGPoint
         var sourceRadius: CGFloat
         var targetCenter: CGPoint
@@ -172,6 +172,93 @@ struct Annotation: Identifiable, Equatable {
         self.zoomFactor = zoomFactor
         self.spotlightShape = spotlightShape
         self.magnifierGeometry = magnifierGeometry
+    }
+
+    // MARK: - Coding
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case kind
+        case points
+        case color
+        case lineWidth
+        case opacity
+        case fontSize
+        case text
+        case number
+        case blurRadius
+        case zoomFactor
+        case spotlightShape
+        case magnifierGeometry
+    }
+
+    /// Colors are persisted as sRGB RGBA components so the sidecar does not
+    /// depend on NSColor's keyed-archive representation.
+    private struct ColorComponents: Codable {
+        var red: Double
+        var green: Double
+        var blue: Double
+        var alpha: Double
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        kind = try container.decode(AnnotationKind.self, forKey: .kind)
+        points = try container.decode([CGPoint].self, forKey: .points)
+        let components = try container.decode(ColorComponents.self, forKey: .color)
+        color = NSColor(
+            srgbRed: CGFloat(components.red),
+            green: CGFloat(components.green),
+            blue: CGFloat(components.blue),
+            alpha: CGFloat(components.alpha)
+        )
+        lineWidth = try container.decode(CGFloat.self, forKey: .lineWidth)
+        opacity = try container.decode(CGFloat.self, forKey: .opacity)
+        fontSize = try container.decode(CGFloat.self, forKey: .fontSize)
+        text = try container.decode(String.self, forKey: .text)
+        number = try container.decode(Int.self, forKey: .number)
+        blurRadius = try container.decode(CGFloat.self, forKey: .blurRadius)
+        zoomFactor = try container.decode(CGFloat.self, forKey: .zoomFactor)
+        spotlightShape = try container.decode(SpotlightShape.self, forKey: .spotlightShape)
+        magnifierGeometry = try container.decodeIfPresent(
+            MagnifierGeometry.self,
+            forKey: .magnifierGeometry
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(points, forKey: .points)
+        guard let srgb = color.usingColorSpace(.sRGB) else {
+            throw EncodingError.invalidValue(
+                color,
+                EncodingError.Context(
+                    codingPath: encoder.codingPath,
+                    debugDescription: "Annotation color cannot be converted to sRGB"
+                )
+            )
+        }
+        try container.encode(
+            ColorComponents(
+                red: Double(srgb.redComponent),
+                green: Double(srgb.greenComponent),
+                blue: Double(srgb.blueComponent),
+                alpha: Double(srgb.alphaComponent)
+            ),
+            forKey: .color
+        )
+        try container.encode(lineWidth, forKey: .lineWidth)
+        try container.encode(opacity, forKey: .opacity)
+        try container.encode(fontSize, forKey: .fontSize)
+        try container.encode(text, forKey: .text)
+        try container.encode(number, forKey: .number)
+        try container.encode(blurRadius, forKey: .blurRadius)
+        try container.encode(zoomFactor, forKey: .zoomFactor)
+        try container.encode(spotlightShape, forKey: .spotlightShape)
+        try container.encodeIfPresent(magnifierGeometry, forKey: .magnifierGeometry)
     }
 
     // MARK: - Geometry

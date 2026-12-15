@@ -4841,6 +4841,64 @@ final class AnnotationTests: XCTestCase {
         )
     }
 
+    // MARK: - Persistence coding
+
+    func testAnnotationJSONRoundTripsEveryKindAndField() throws {
+        let color = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.75, alpha: 0.6)
+        let annotations = AnnotationKind.allCases.enumerated().map { index, kind in
+            Annotation(
+                id: UUID(),
+                kind: kind,
+                points: [
+                    CGPoint(x: 1.5 + CGFloat(index), y: 2.25),
+                    CGPoint(x: 30.5, y: 40.75),
+                ],
+                color: color,
+                lineWidth: 7.5,
+                opacity: 0.4,
+                fontSize: 31,
+                text: "Hello \(index)",
+                number: index + 1,
+                blurRadius: 17,
+                zoomFactor: 2.5,
+                spotlightShape: index.isMultiple(of: 2) ? .ellipse : .rectangle,
+                magnifierGeometry: kind == .magnifier
+                    ? Annotation.MagnifierGeometry(
+                        sourceCenter: CGPoint(x: 10, y: 20),
+                        sourceRadius: 30,
+                        targetCenter: CGPoint(x: 100, y: 120),
+                        targetRadius: 60
+                    )
+                    : nil
+            )
+        }
+
+        let data = try JSONEncoder().encode(annotations)
+        let decoded = try JSONDecoder().decode([Annotation].self, from: data)
+
+        XCTAssertEqual(decoded, annotations)
+        XCTAssertEqual(Set(decoded.map(\.kind)), Set(AnnotationKind.allCases))
+    }
+
+    func testAnnotationColorEncodesAndDecodesAsSRGB() throws {
+        let color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 0.8)
+        let annotation = Annotation(
+            kind: .rectangle,
+            points: [.zero, CGPoint(x: 10, y: 10)],
+            color: color
+        )
+
+        let data = try JSONEncoder().encode(annotation)
+        let decoded = try JSONDecoder().decode(Annotation.self, from: data)
+
+        XCTAssertEqual(decoded.color.colorSpace, .sRGB)
+        let actual = try XCTUnwrap(decoded.color.usingColorSpace(.sRGB))
+        XCTAssertEqual(actual.redComponent, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(actual.greenComponent, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(actual.blueComponent, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(actual.alphaComponent, 0.8, accuracy: 0.0001)
+    }
+
     // MARK: - Helpers
 
     private let annotationRed = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)

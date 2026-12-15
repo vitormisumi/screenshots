@@ -175,10 +175,21 @@ final class CaptureCoordinator {
     }
 
     /// Opens an editor for an existing history entry (part D's history
-    /// window). A successful copy/save replaces the stored image.
+    /// window). Edited entries reopen on their base image with their saved
+    /// annotations; legacy entries without a base image open flattened and
+    /// become editable once exported. A successful copy/save replaces the
+    /// stored flattened image, base image and annotations.
     func openEditor(for entry: HistoryEntry) {
-        guard let image = history.image(for: entry.id) else { return }
-        presentEditor(for: image, kind: entry.kind, historyEntryID: entry.id)
+        if let base = history.baseImage(for: entry.id) {
+            presentEditor(
+                for: base,
+                kind: entry.kind,
+                historyEntryID: entry.id,
+                annotations: entry.annotations
+            )
+        } else if let image = history.image(for: entry.id) {
+            presentEditor(for: image, kind: entry.kind, historyEntryID: entry.id)
+        }
     }
 
     /// Opens an editor window for a finished capture and keeps it alive until
@@ -186,30 +197,37 @@ final class CaptureCoordinator {
     private func presentEditor(
         for image: CGImage,
         kind: CaptureKind,
-        historyEntryID: UUID? = nil
+        historyEntryID: UUID? = nil,
+        annotations: [Annotation] = []
     ) {
-        let onImageExported: ((CGImage) -> Void)?
+        let onExport: ((CGImage, CGImage, [Annotation]) -> Void)?
         if let historyEntryID {
-            onImageExported = { [weak self] image in
+            onExport = { [weak self] flattenedImage, baseImage, annotations in
                 guard let self else { return }
                 do {
-                    try self.history.updateImage(entryID: historyEntryID, image: image)
+                    try self.history.updateEdit(
+                        entryID: historyEntryID,
+                        flattenedImage: flattenedImage,
+                        baseImage: baseImage,
+                        annotations: annotations
+                    )
                 } catch {
                     NSLog("Screenshots: history update failed: \(error)")
                 }
             }
         } else {
-            onImageExported = nil
+            onExport = nil
         }
 
         let editor = EditorWindowController(
             image: image,
             kind: kind,
+            annotations: annotations,
             settings: settings,
             onHUD: showHUD,
             pasteboard: pasteboard,
             historyEntryID: historyEntryID,
-            onImageExported: onImageExported
+            onExport: onExport
         )
         editor.onClose = { [weak self] editor in
             self?.editors.removeAll { $0 === editor }
