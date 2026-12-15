@@ -108,8 +108,9 @@ final class EditorState {
     @ObservationIgnored private var pendingStyleSnapshot = false
     @ObservationIgnored private var isSyncingOptions = false
 
-    init(image: CGImage) {
+    init(image: CGImage, annotations: [Annotation] = []) {
         self.image = image
+        self.annotations = annotations
         self.color = Self.defaultStrokeColor
     }
 

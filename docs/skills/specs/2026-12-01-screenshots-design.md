@@ -1,7 +1,7 @@
 # Screenshots — macOS capture and annotation app — Design
 
 **Date:** 2026-12-01
-**Updated:** 2026-12-06 (editor control-bar tool groups; two-circle magnifier)
+**Updated:** 2026-12-15 (restorable editable history annotations and base image)
 **Status:** Approved
 **Owner:** Vitor
 **Supersedes:** none
@@ -231,6 +231,9 @@ Interaction rules:
   native pixel size, PNG, sRGB. `Esc`/`⌘C` copies PNG + TIFF to the general
   pasteboard, updates the history entry, closes the editor, shows the HUD.
   `⌘S` writes the PNG via §6, updates history, closes, HUD with the filename.
+  Updating the history entry persists the flattened image, the original base
+  image (`state.image`) and the current annotations; reopening the entry
+  restores the base and editable annotations instead of the flattened pixels.
   If inline text is active, the first `Esc` cancels that text and `⌘S` first
   commits it; `⌘C` stays with the field while editing so selected text can be
   copied, and copies the image otherwise. The editor also shows bottom-right
@@ -241,11 +244,17 @@ Interaction rules:
 Storage: `~/Library/Application Support/Screenshots/History/`
 
 - `<uuid>.png` — latest flattened image.
-- `<uuid>.json` — `{id, createdAt, kind, pixelWidth, pixelHeight, editedAt?}`.
+- `<uuid>.base.png` — optional original unannotated image, written lazily on the
+  first edit and kept across later edits so re-editing never flattens the base.
+- `<uuid>.json` — `{id, createdAt, kind, pixelWidth, pixelHeight, editedAt?, annotations?}`;
+  `annotations` is omitted/absent for legacy entries and decodes as empty.
 - Thumbnails (max 400 px, `CGImageSourceCreateThumbnailAtIndex`) generated lazily
   and held in an `NSCache`.
 - Every capture inserts an entry; after insertion, entries beyond 200 are pruned
   oldest-first (files included).
+- Sidecars written before annotations were persisted still load: they have no
+  base image and empty annotations, so they open on the flattened image and
+  become editable after the next export creates the base image.
 
 Window: 960×680, `LazyVGrid` of cards ≥ 220 pt wide; each card shows the
 checkerboard-backed thumbnail, kind glyph, capture date and pixel dimensions.
@@ -258,9 +267,12 @@ Empty state: `camera.viewfinder` glyph, "No screenshots yet", capture buttons.
   frontmost app, and post `⌘V` with a `CGEvent` after 200 ms. Requires
   Accessibility (`AXIsProcessTrustedWithOptions` prompt on first use); if it is
   not granted, show an explanatory alert offering System Settings and copy only.
-- **Edit**: opens the editor with the entry image; copy/save replaces the entry
-  image and bumps `editedAt`.
-- **Delete**: removes both files immediately (no confirmation).
+- **Edit**: when a readable base image exists, opens the editor on it with the
+  entry's saved annotations; otherwise (legacy flattened-only entries) opens on
+  the entry image with no annotations. Copy/save persists the flattened image,
+  base image and annotations and bumps `editedAt`; re-exporting restored
+  annotations keeps the original base image.
+- **Delete**: removes all entry files immediately (no confirmation).
 
 `PreviousAppTracker` records the last non-self app from
 `NSWorkspace.didActivateApplicationNotification` plus the frontmost app at

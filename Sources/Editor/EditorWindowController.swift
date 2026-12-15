@@ -15,6 +15,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let settings: SettingsStore
     private let pasteboard: NSPasteboard
     private let onImageExported: ((CGImage) -> Void)?
+    private let onExport: ((CGImage, CGImage, [Annotation]) -> Void)?
     var onHUD: (String) -> Void
     var onClose: ((EditorWindowController) -> Void)?
 
@@ -27,19 +28,22 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     init(
         image: CGImage,
         kind: CaptureKind,
+        annotations: [Annotation] = [],
         settings: SettingsStore,
         onHUD: @escaping (String) -> Void,
         pasteboard: NSPasteboard = .general,
         historyEntryID: UUID? = nil,
-        onImageExported: ((CGImage) -> Void)? = nil
+        onImageExported: ((CGImage) -> Void)? = nil,
+        onExport: ((CGImage, CGImage, [Annotation]) -> Void)? = nil
     ) {
-        self.state = EditorState(image: image)
+        self.state = EditorState(image: image, annotations: annotations)
         self.kind = kind
         self.historyEntryID = historyEntryID
         self.settings = settings
         self.onHUD = onHUD
         self.pasteboard = pasteboard
         self.onImageExported = onImageExported
+        self.onExport = onExport
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -74,6 +78,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         onImageExported?(image)
+        onExport?(image, state.image, state.annotations)
         onHUD("Copied")
         close()
     }
@@ -93,6 +98,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 kind: kind
             )
             onImageExported?(image)
+            onExport?(image, state.image, state.annotations)
             onHUD("Saved to \(url.lastPathComponent)")
             close()
         } catch {

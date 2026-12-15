@@ -174,7 +174,216 @@ final class HistoryIntegrationTests: XCTestCase {
         )
     }
 
+    // MARK: - Editable history exports
+
+    func testFreshCaptureExportStoresBaseAnnotationsAndFlattenedImage() throws {
+        let settings = makeSettings()
+        settings.afterCaptureAction = .edit
+        settings.saveDirectory = rootDirectory
+        let coordinator = makeCoordinator(settings: settings)
+
+        let original = try makeImage(width: 24, height: 16)
+        coordinator.finishCapture(original, kind: .area)
+
+        let entry = try XCTUnwrap(history.entries.first)
+        let editor = try XCTUnwrap(coordinator.editors.first)
+        let annotation = makeRedRectangle(points: [CGPoint(x: 2, y: 2), CGPoint(x: 20, y: 6)])
+        editor.state.add(annotation)
+
+        editor.exportCopy()
+
+        let stored = try XCTUnwrap(history.image(for: entry.id))
+        let base = try XCTUnwrap(history.baseImage(for: entry.id))
+        XCTAssertEqual(
+            pixel(base, x: 10, y: 2),
+            pixel(original, x: 10, y: 2),
+            "the base image is the original unannotated capture"
+        )
+        XCTAssertGreaterThan(
+            pixel(stored, x: 10, y: 2).r,
+            200,
+            "the flattened image carries the annotation"
+        )
+        XCTAssertNotEqual(
+            pixel(stored, x: 10, y: 2),
+            pixel(base, x: 10, y: 2),
+            "the flattened image differs from the base"
+        )
+
+        let updated = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(updated.annotations, [annotation])
+        XCTAssertNotNil(updated.editedAt)
+    }
+
+    func testReopeningFromHistoryRestoresBaseImageAndEditableAnnotations() throws {
+        let settings = makeSettings()
+        settings.afterCaptureAction = .edit
+        settings.saveDirectory = rootDirectory
+        let coordinator = makeCoordinator(settings: settings)
+
+        let original = try makeImage(width: 24, height: 16)
+        coordinator.finishCapture(original, kind: .area)
+        let entry = try XCTUnwrap(history.entries.first)
+        let firstEditor = try XCTUnwrap(coordinator.editors.first)
+        let annotation = makeRedRectangle(points: [CGPoint(x: 2, y: 2), CGPoint(x: 20, y: 6)])
+        firstEditor.state.add(annotation)
+        firstEditor.exportCopy()
+        for editor in coordinator.editors {
+            editor.close()
+        }
+
+        let edited = try XCTUnwrap(history.entries.first)
+        coordinator.openEditor(for: edited)
+
+        let editor = try XCTUnwrap(coordinator.editors.last)
+        let base = try XCTUnwrap(history.baseImage(for: entry.id))
+        XCTAssertEqual(
+            pixel(editor.state.image, x: 10, y: 2),
+            pixel(base, x: 10, y: 2),
+            "the editor opens on the original base image, not the flattened one"
+        )
+        XCTAssertEqual(
+            pixel(editor.state.image, x: 10, y: 2),
+            pixel(original, x: 10, y: 2),
+            "the base image is the original capture"
+        )
+        XCTAssertEqual(editor.state.annotations, [annotation], "annotations are ready to edit")
+        XCTAssertFalse(editor.state.canUndo, "restoring annotations is not an undo step")
+    }
+
+    func testEditingRestoredAnnotationsThenExportingPersistsWithoutFlatteningBase() throws {
+        let settings = makeSettings()
+        settings.afterCaptureAction = .edit
+        settings.saveDirectory = rootDirectory
+        let coordinator = makeCoordinator(settings: settings)
+
+        let original = try makeImage(width: 24, height: 16)
+        coordinator.finishCapture(original, kind: .area)
+        let entry = try XCTUnwrap(history.entries.first)
+        let firstEditor = try XCTUnwrap(coordinator.editors.first)
+        let annotation = makeRedRectangle(points: [CGPoint(x: 2, y: 2), CGPoint(x: 20, y: 6)])
+        firstEditor.state.add(annotation)
+        firstEditor.exportCopy()
+        for editor in coordinator.editors {
+            editor.close()
+        }
+
+        coordinator.openEditor(for: try XCTUnwrap(history.entries.first))
+        let editor = try XCTUnwrap(coordinator.editors.last)
+        XCTAssertEqual(editor.state.annotations, [annotation])
+
+        var moved = try XCTUnwrap(editor.state.annotations.first)
+        moved.points = [CGPoint(x: 2, y: 10), CGPoint(x: 20, y: 14)]
+        editor.state.update(moved)
+        editor.exportCopy()
+
+        let updated = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(updated.annotations, [moved], "the changed annotation is persisted")
+
+        let base = try XCTUnwrap(history.baseImage(for: entry.id))
+        XCTAssertEqual(
+            pixel(base, x: 10, y: 2),
+            pixel(original, x: 10, y: 2),
+            "the base image is still the original, not the previous flattened export"
+        )
+        XCTAssertEqual(
+            pixel(base, x: 10, y: 10),
+            pixel(original, x: 10, y: 10),
+            "re-exporting does not write over the base image"
+        )
+
+        let flattened = try XCTUnwrap(history.image(for: entry.id))
+        XCTAssertGreaterThan(
+            pixel(flattened, x: 10, y: 10).r,
+            200,
+            "the moved annotation is flattened at its new position"
+        )
+        XCTAssertEqual(
+            pixel(flattened, x: 10, y: 2),
+            pixel(original, x: 10, y: 2),
+            "the old annotation position is gone from the flattened image"
+        )
+        XCTAssertLessThan(
+            pixel(flattened, x: 10, y: 10).g,
+            100,
+            "the moved annotation is red"
+        )
+    }
+
+    func testLegacyFlattenedEntryOpensAndBecomesEditableAfterExport() throws {
+        let legacyImage = try makeImage(
+            width: 24,
+            height: 16,
+            background: NSColor(srgbRed: 0, green: 0.25, blue: 0.85, alpha: 1)
+        )
+        let inserted = try history.insert(image: legacyImage, kind: .window)
+        let jsonURL = historyDirectory.appendingPathComponent("\(inserted.id.uuidString).json")
+        var object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: jsonURL)) as? [String: Any]
+        )
+        object.removeValue(forKey: "annotations")
+        try JSONSerialization.data(withJSONObject: object).write(to: jsonURL)
+        history = HistoryStore(directory: historyDirectory)
+
+        let settings = makeSettings()
+        settings.saveDirectory = rootDirectory
+        let coordinator = makeCoordinator(settings: settings)
+        let entry = try XCTUnwrap(history.entries.first)
+        XCTAssertNil(history.baseImage(for: entry.id), "a legacy entry has no base image")
+        XCTAssertEqual(entry.annotations, [])
+
+        coordinator.openEditor(for: entry)
+        let editor = try XCTUnwrap(coordinator.editors.last)
+        XCTAssertEqual(
+            pixel(editor.state.image, x: 10, y: 2),
+            pixel(legacyImage, x: 10, y: 2),
+            "the legacy entry opens on its flattened image"
+        )
+        XCTAssertEqual(editor.state.annotations, [])
+
+        let annotation = makeRedRectangle(points: [CGPoint(x: 2, y: 2), CGPoint(x: 20, y: 6)])
+        editor.state.add(annotation)
+        editor.exportCopy()
+        for openEditor in coordinator.editors {
+            openEditor.close()
+        }
+
+        let updated = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(updated.annotations, [annotation])
+        XCTAssertNotNil(updated.editedAt)
+        let base = try XCTUnwrap(history.baseImage(for: entry.id))
+        XCTAssertEqual(
+            pixel(base, x: 10, y: 2),
+            pixel(legacyImage, x: 10, y: 2),
+            "the legacy flattened image becomes the base for future edits"
+        )
+        let flattened = try XCTUnwrap(history.image(for: entry.id))
+        XCTAssertGreaterThan(
+            pixel(flattened, x: 10, y: 2).r,
+            200,
+            "the new annotation is flattened into the stored image"
+        )
+
+        coordinator.openEditor(for: updated)
+        let reopened = try XCTUnwrap(coordinator.editors.last)
+        XCTAssertEqual(reopened.state.annotations, [annotation])
+        XCTAssertEqual(
+            pixel(reopened.state.image, x: 10, y: 2),
+            pixel(legacyImage, x: 10, y: 2),
+            "the migrated entry reopens on its base image with annotations"
+        )
+    }
+
     // MARK: - Helpers
+
+    private func makeRedRectangle(points: [CGPoint]) -> Annotation {
+        Annotation(
+            kind: .rectangle,
+            points: points,
+            color: NSColor(srgbRed: 1, green: 0.231, blue: 0.188, alpha: 1),
+            lineWidth: 2
+        )
+    }
 
     private func makeSettings() -> SettingsStore {
         SettingsStore(defaults: defaults)
