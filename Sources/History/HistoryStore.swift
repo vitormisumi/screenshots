@@ -5,19 +5,20 @@ import Observation
 
 /// File-backed screenshot history (spec §5).
 ///
-/// Each entry is a flattened sRGB PNG at `<uuid>.png` and a metadata sidecar at
-/// `<uuid>.json`, inside an injectable directory. Entries are kept newest first
-/// and pruned oldest-first, files included. Loading checks only that the sidecar
-/// decodes, that its filename names the same id, and that the PNG exists: a
-/// corrupt PNG with a valid sidecar still loads its entry, and `image(for:)`
-/// returns nil. JSON without a matching PNG is ignored; a PNG without JSON is
-/// left alone.
+/// Each entry is a flattened sRGB PNG at `<uuid>.png`, a metadata sidecar at
+/// `<uuid>.json`, and, once edited, the original unannotated image at
+/// `<uuid>.base.png`, inside an injectable directory. Entries are kept newest
+/// first and pruned oldest-first, files included. Loading checks only that the
+/// sidecar decodes, that its filename names the same id, and that the PNG
+/// exists: a corrupt PNG with a valid sidecar still loads its entry, and
+/// `image(for:)` returns nil. JSON without a matching PNG is ignored; a PNG or
+/// base PNG without JSON is left alone.
 ///
 /// Each file is written atomically, and a failed write either restores the
-/// previous PNG (`updateImage`) or removes the PNG it just wrote (`insert`), but
-/// the pair is not one transaction across files: a crash between the PNG and
-/// JSON writes, or a failed restore, can leave a PNG and sidecar that describe
-/// different images.
+/// previous files (`updateImage`, `updateEdit`) or removes the files it just
+/// wrote (`insert`), but the set is not one transaction across files: a crash
+/// between writes, or a failed restore, can leave files that describe different
+/// images.
 @MainActor
 @Observable
 final class HistoryStore {
@@ -96,7 +97,38 @@ final class HistoryStore {
         entries[index] = entry
     }
 
-    /// Removes an entry and both of its files. Unknown entries are ignored. The
+    /// Saves an edit: replaces the flattened image, stores the editable
+    /// annotations, and lazily writes the original unannotated `baseImage` to
+    /// `<uuid>.base.png` when the entry has no readable base image yet. Unknown
+    /// entries are ignored. A failed write restores the previous flattened image
+    /// and previous base image (or removes the base image it just created) and
+    /// leaves the in-memory entry untouched. Thumbnails are invalidated even on
+    /// failure.
+    func updateEdit(
+        entryID: UUID,
+        flattenedImage: CGImage,
+        baseImage: CGImage,
+        annotations: [Annotation],
+        date: Date = Date()
+    ) throws {
+        guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
+        let normalized = ImageIO.sRGB(flattenedImage)
+        var entry = entries[index]
+        entry.pixelWidth = normalized.width
+        entry.pixelHeight = normalized.height
+        entry.editedAt = date
+        entry.annotations = annotations
+        defer { invalidateThumbnails(for: entryID) }
+        let baseNeedsWrite = self.baseImage(for: entryID) == nil
+        try write(
+            image: normalized,
+            as: entry,
+            baseImage: baseNeedsWrite ? baseImage : nil
+        )
+        entries[index] = entry
+    }
+
+    /// Removes an entry and its files. Unknown entries are ignored. The
     /// in-memory entry goes even when a file cannot be removed.
     func delete(entryID: UUID) throws {
         guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
@@ -115,12 +147,17 @@ final class HistoryStore {
         } catch {
             failure = failure ?? error
         }
+        do {
+            try removeFileIfPresent(baseURL(for: entryID))
+        } catch {
+            failure = failure ?? error
+        }
         if let failure {
             throw failure
         }
     }
 
-    /// Removes every entry and both files of each. Every file removal is
+    /// Removes every entry and all of its files. Every file removal is
     /// attempted even when one fails; the in-memory entries and their cached
     /// thumbnails are cleared regardless, and the first removal error is thrown
     /// at the end. An empty store is a no-op.
@@ -141,6 +178,11 @@ final class HistoryStore {
             }
             do {
                 try removeFileIfPresent(jsonURL(for: id))
+            } catch {
+                failure = failure ?? error
+            }
+            do {
+                try removeFileIfPresent(baseURL(for: id))
             } catch {
                 failure = failure ?? error
             }
@@ -167,6 +209,11 @@ final class HistoryStore {
             } catch {
                 failure = failure ?? error
             }
+            do {
+                try removeFileIfPresent(baseURL(for: entry.id))
+            } catch {
+                failure = failure ?? error
+            }
             entries.removeLast()
             invalidateThumbnails(for: entry.id)
         }
@@ -180,6 +227,15 @@ final class HistoryStore {
     /// Decodes an entry's PNG; nil when the file is missing or corrupt.
     func image(for entryID: UUID) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(pngURL(for: entryID) as CFURL, nil) else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    /// Decodes an entry's original unannotated PNG; nil before the first edit
+    /// and when the file is missing or corrupt.
+    func baseImage(for entryID: UUID) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(baseURL(for: entryID) as CFURL, nil) else {
             return nil
         }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -209,13 +265,23 @@ final class HistoryStore {
 
     // MARK: - Files
 
-    /// Encodes both files before touching disk. When the JSON write fails, the
-    /// previous PNG is restored (or the new one removed), so the caller never
-    /// observes a new image beside old metadata.
-    private func write(image: CGImage, as entry: HistoryEntry) throws {
+    /// Encodes every file before touching disk. `baseImage` is written only
+    /// when an edit needs to create a base image. When a later write fails, the
+    /// previous PNG and base PNG are restored (or newly created files removed),
+    /// so the caller never observes new images beside old metadata.
+    private func write(image: CGImage, as entry: HistoryEntry, baseImage: CGImage? = nil) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard let pngData = ImageIO.pngData(image) else {
             throw StoreError.encodingFailed
+        }
+        let basePNGData: Data?
+        if let baseImage {
+            guard let data = ImageIO.pngData(ImageIO.sRGB(baseImage)) else {
+                throw StoreError.encodingFailed
+            }
+            basePNGData = data
+        } else {
+            basePNGData = nil
         }
         let jsonData: Data
         do {
@@ -224,22 +290,39 @@ final class HistoryStore {
             throw StoreError.encodingFailed
         }
         let png = pngURL(for: entry.id)
+        let base = baseURL(for: entry.id)
         let json = jsonURL(for: entry.id)
         let previousPNG = try? Data(contentsOf: png)
+        let previousBase = basePNGData == nil ? nil : try? Data(contentsOf: base)
         do {
             try pngData.write(to: png, options: .atomic)
         } catch {
             throw StoreError.writeFailed(png, underlying: error)
         }
+        if let basePNGData {
+            do {
+                try basePNGData.write(to: base, options: .atomic)
+            } catch {
+                restore(previousPNG, to: png)
+                throw StoreError.writeFailed(base, underlying: error)
+            }
+        }
         do {
             try jsonData.write(to: json, options: .atomic)
         } catch {
-            if let previousPNG {
-                try? previousPNG.write(to: png, options: .atomic)
-            } else {
-                try? FileManager.default.removeItem(at: png)
+            restore(previousPNG, to: png)
+            if basePNGData != nil {
+                restore(previousBase, to: base)
             }
             throw StoreError.writeFailed(json, underlying: error)
+        }
+    }
+
+    private func restore(_ previous: Data?, to url: URL) {
+        if let previous {
+            try? previous.write(to: url, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
@@ -255,6 +338,10 @@ final class HistoryStore {
 
     private func pngURL(for entryID: UUID) -> URL {
         directory.appendingPathComponent("\(entryID.uuidString).png")
+    }
+
+    private func baseURL(for entryID: UUID) -> URL {
+        directory.appendingPathComponent("\(entryID.uuidString).base.png")
     }
 
     private func jsonURL(for entryID: UUID) -> URL {
