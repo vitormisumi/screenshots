@@ -1086,6 +1086,7 @@ final class CanvasView: NSView {
     enum EditorCommand: Equatable {
         case copy
         case save
+        case deselect
         case pass
     }
 
@@ -1097,15 +1098,17 @@ final class CanvasView: NSView {
         return (123...126).contains(keyCode)
     }
 
-    /// Esc copies the image when idle and cancels inline text otherwise; ⌘C
-    /// copies the image when idle and stays with the field while editing; ⌘S
+    /// Esc deselects a selected annotation without copying, copies the image
+    /// when idle with nothing selected, and cancels inline text while editing;
+    /// ⌘C copies the image when idle and stays with the field while editing; ⌘S
     /// saves in both states (the caller commits the field first). Every other
     /// key passes.
     static func editorCommand(
         keyCode: UInt16,
         characters: String?,
         modifiers: NSEvent.ModifierFlags,
-        isEditingText: Bool
+        isEditingText: Bool,
+        hasSelection: Bool
     ) -> EditorCommand {
         let flags = modifiers.intersection(.deviceIndependentFlagsMask)
         let command = flags.contains(.command)
@@ -1116,7 +1119,8 @@ final class CanvasView: NSView {
         let key = characters?.lowercased()
 
         if keyCode == 53, plain {
-            return isEditingText ? .pass : .copy
+            if isEditingText { return .pass }
+            return hasSelection ? .deselect : .copy
         }
         if commandOnly, key == "c" {
             return isEditingText ? .pass : .copy
@@ -1146,7 +1150,8 @@ final class CanvasView: NSView {
             keyCode: event.keyCode,
             characters: characters,
             modifiers: modifiers,
-            isEditingText: textOverlay.isEditing
+            isEditingText: textOverlay.isEditing,
+            hasSelection: state.selectedAnnotation != nil
         ) {
         case .copy:
             onCopy?()
@@ -1158,6 +1163,12 @@ final class CanvasView: NSView {
                 window?.makeFirstResponder(self)
             }
             onSave?()
+            return true
+        case .deselect:
+            finishNudgeBurst()
+            state.selectedAnnotationID = nil
+            refreshHoverState()
+            needsDisplay = true
             return true
         case .pass:
             break
@@ -1268,7 +1279,8 @@ final class CanvasView: NSView {
                    keyCode: event.keyCode,
                    characters: event.charactersIgnoringModifiers,
                    modifiers: event.modifierFlags,
-                   isEditingText: true
+                   isEditingText: true,
+                   hasSelection: state.selectedAnnotation != nil
                ) == .save {
                 return handleKeyDown(event) ? nil : event
             }
