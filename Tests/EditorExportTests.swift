@@ -45,36 +45,54 @@ final class EditorExportTests: XCTestCase {
         let command: NSEvent.ModifierFlags = [.command]
         let commandShift: NSEvent.ModifierFlags = [.command, .shift]
 
-        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: true), .pass)
-        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: false), .copy)
+        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: true, hasSelection: false), .pass)
+        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: true, hasSelection: true), .pass)
+        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: false, hasSelection: true), .deselect)
+        XCTAssertEqual(decision(esc, "\u{1b}", none, editing: false, hasSelection: false), .copy)
 
-        XCTAssertEqual(decision(c, "c", command, editing: true), .pass)
-        XCTAssertEqual(decision(c, "c", command, editing: false), .copy)
+        XCTAssertEqual(decision(c, "c", command, editing: true, hasSelection: false), .pass)
+        XCTAssertEqual(decision(c, "c", command, editing: false, hasSelection: false), .copy)
 
-        XCTAssertEqual(decision(s, "s", command, editing: true), .save)
-        XCTAssertEqual(decision(s, "s", command, editing: false), .save)
+        XCTAssertEqual(decision(s, "s", command, editing: true, hasSelection: false), .save)
+        XCTAssertEqual(decision(s, "s", command, editing: false, hasSelection: false), .save)
 
         // Unrelated keys keep their existing meaning.
-        XCTAssertEqual(decision(s, "s", none, editing: false), .pass)
-        XCTAssertEqual(decision(z, "z", command, editing: false), .pass)
-        XCTAssertEqual(decision(z, "z", commandShift, editing: false), .pass)
-        XCTAssertEqual(decision(delete, "\u{7f}", none, editing: false), .pass)
-        XCTAssertEqual(decision(leftArrow, "\u{f702}", none, editing: false), .pass)
+        XCTAssertEqual(decision(s, "s", none, editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(decision(z, "z", command, editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(decision(z, "z", commandShift, editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(decision(delete, "\u{7f}", none, editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(decision(leftArrow, "\u{f702}", none, editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(decision(leftArrow, "\u{f702}", none, editing: false, hasSelection: true), .pass)
 
         // The export shortcuts are command-only (and ⌘S rejects Shift too).
         // Any other modifier combination passes so the system or the focused
         // control keeps the event.
-        XCTAssertEqual(decision(c, "c", [.command, .option], editing: false), .pass)
-        XCTAssertEqual(decision(c, "c", [.command, .control], editing: false), .pass)
-        XCTAssertEqual(decision(s, "s", [.command, .shift], editing: false), .pass)
-        XCTAssertEqual(decision(s, "s", [.option], editing: false), .pass)
-        XCTAssertEqual(decision(s, "s", [.command, .option], editing: false), .pass)
+        XCTAssertEqual(
+            decision(c, "c", [.command, .option], editing: false, hasSelection: false),
+            .pass
+        )
+        XCTAssertEqual(
+            decision(c, "c", [.command, .control], editing: false, hasSelection: false),
+            .pass
+        )
+        XCTAssertEqual(
+            decision(s, "s", [.command, .shift], editing: false, hasSelection: false),
+            .pass
+        )
+        XCTAssertEqual(decision(s, "s", [.option], editing: false, hasSelection: false), .pass)
+        XCTAssertEqual(
+            decision(s, "s", [.command, .option], editing: false, hasSelection: false),
+            .pass
+        )
 
         // Plain arrows stay nudges only while something is selected.
         for arrow in [leftArrow, 124, 125, 126] as [UInt16] {
             XCTAssertTrue(CanvasView.isNudgeKey(arrow, hasSelection: true))
             XCTAssertFalse(CanvasView.isNudgeKey(arrow, hasSelection: false))
-            XCTAssertEqual(decision(arrow, "\u{f702}", none, editing: false), .pass)
+            XCTAssertEqual(
+                decision(arrow, "\u{f702}", none, editing: false, hasSelection: false),
+                .pass
+            )
         }
         XCTAssertFalse(CanvasView.isNudgeKey(delete, hasSelection: true))
     }
@@ -104,6 +122,25 @@ final class EditorExportTests: XCTestCase {
         canvas.keyDown(with: try keyEvent("\u{1b}", keyCode: 53, modifiers: []))
         XCTAssertEqual(copies, 1)
         XCTAssertEqual(saves, 0)
+
+        // ESC with a selected annotation deselects instead of copying.
+        let annotation = Annotation(
+            kind: .rectangle,
+            points: [CGPoint(x: 2, y: 2), CGPoint(x: 18, y: 8)],
+            color: .red,
+            lineWidth: 2
+        )
+        canvas.state.add(annotation)
+        canvas.state.selectedAnnotationID = annotation.id
+        XCTAssertNotNil(canvas.state.selectedAnnotation)
+
+        canvas.keyDown(with: try keyEvent("\u{1b}", keyCode: 53, modifiers: []))
+        XCTAssertNil(canvas.state.selectedAnnotationID, "ESC deselects the annotation")
+        XCTAssertEqual(copies, 1, "deselecting does not copy")
+
+        // ESC with nothing selected copies as before.
+        canvas.keyDown(with: try keyEvent("\u{1b}", keyCode: 53, modifiers: []))
+        XCTAssertEqual(copies, 2, "the second ESC copies the image")
 
         canvas.keyDown(with: try keyEvent("s", keyCode: 1, modifiers: [.command]))
         XCTAssertEqual(saves, 1)
@@ -429,13 +466,15 @@ final class EditorExportTests: XCTestCase {
         _ keyCode: UInt16,
         _ characters: String?,
         _ modifiers: NSEvent.ModifierFlags,
-        editing: Bool
+        editing: Bool,
+        hasSelection: Bool
     ) -> CanvasView.EditorCommand {
         CanvasView.editorCommand(
             keyCode: keyCode,
             characters: characters,
             modifiers: modifiers,
-            isEditingText: editing
+            isEditingText: editing,
+            hasSelection: hasSelection
         )
     }
 
